@@ -16,7 +16,7 @@ description: >-
 ## Reglas de arquitectura e implementación
 1. **Contratos TypeScript 1:1 (`resources/js/types/`):**
    - Definir interfaces estrictas por módulo (ej. `resources/js/types/lastfm.ts`) y re-exportarlas en `resources/js/types/index.ts`.
-   - Respetar `tsconfig.json`: `strict`, `noImplicitAny`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess` (validar `arr[0]` antes de desestructurar) y cero `any`.
+   - Respetar `tsconfig.json` (`strict`, `noImplicitAny`, `isolatedModules`, sin `"baseUrl"`) y cero `any` en props de contrato.
 2. **Wayfinder con `formVariants: true`:**
    - Importar siempre desde `@/routes` o `@/actions` (generados por `php artisan wayfinder:generate`). Nunca editar `resources/js/{actions,routes,wayfinder}/` a mano ni hardcodear URLs.
    - Para formularios Inertia v3, preferir `<Form {...action.form()}>` o `useForm`.
@@ -35,6 +35,6 @@ description: >-
    - Llaves en todo bloque (`curly: all`, `1tbs`) y **línea en blanco antes y después** de `if`, `return`, `for`, `while`, `do`, `switch`, `try`, `throw`.
 
 ## Verificación obligatoria antes de entregar
-1. `npx tsc --noEmit` *(si existen los 3 errores preexistentes de `87f2086e` en `app.tsx`/`utils.ts`/`types/ui.ts` fuera de tu alcance, repórtalos explícitamente sin romper tu propio código)*
+1. `npx tsc --noEmit`
 2. `npx eslint resources/js`
 3. `npm run build`

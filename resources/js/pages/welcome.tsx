@@ -4,12 +4,12 @@ import * as React from 'react';
 
 import {
     Carousel,
-    type CarouselApi,
     CarouselContent,
     CarouselItem,
     CarouselNext,
     CarouselPrevious,
 } from '@/components/ui/carousel';
+import type { CarouselApi } from '@/components/ui/carousel';
 import {
     HoverCard,
     HoverCardContent,
@@ -138,9 +138,13 @@ const ARTISTS: Artist[] = [
  */
 function ColorSchemeToggle() {
     const [storedOverride, setStoredOverride] = React.useState<'light' | 'dark' | null>(() => {
-        if (typeof window === 'undefined') return null;
+        if (typeof window === 'undefined') {
+            return null;
+        }
+
         try {
             const val = localStorage.getItem('color-scheme');
+
             return val === 'light' || val === 'dark' ? val : null;
         } catch {
             return null;
@@ -148,7 +152,10 @@ function ColorSchemeToggle() {
     });
 
     const [systemScheme, setSystemScheme] = React.useState<'light' | 'dark'>(() => {
-        if (typeof window === 'undefined') return 'dark';
+        if (typeof window === 'undefined') {
+            return 'dark';
+        }
+
         return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     });
 
@@ -166,6 +173,7 @@ function ColorSchemeToggle() {
                 const next = e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : null;
                 setStoredOverride(next);
                 const meta = document.querySelector('meta[name="color-scheme"]');
+
                 if (meta) {
                     meta.setAttribute('content', next ?? 'light dark');
                 }
@@ -192,16 +200,28 @@ function ColorSchemeToggle() {
             // El usuario deshizo su ajuste manual -> vuelve a seguir al sistema ("light dark")
             try {
                 localStorage.removeItem('color-scheme');
-            } catch {}
+            } catch {
+                // Ignore storage access errors in restricted environments
+            }
+
             setStoredOverride(null);
-            if (meta) meta.setAttribute('content', 'light dark');
+
+            if (meta) {
+                meta.setAttribute('content', 'light dark');
+            }
         } else {
             // Difiere del sistema -> guarda el override literal ("light" o "dark")
             try {
                 localStorage.setItem('color-scheme', targetScheme);
-            } catch {}
+            } catch {
+                // Ignore storage access errors in restricted environments
+            }
+
             setStoredOverride(targetScheme);
-            if (meta) meta.setAttribute('content', targetScheme);
+
+            if (meta) {
+                meta.setAttribute('content', targetScheme);
+            }
         }
     };
 
@@ -238,13 +258,30 @@ function ArtistGalleryHoverCard({ artist }: { artist: Artist }) {
     const [api, setApi] = React.useState<CarouselApi>();
     const [current, setCurrent] = React.useState(0);
 
-    React.useEffect(() => {
-        if (!api) return;
+    const handleSetApi = (carouselApi: CarouselApi) => {
+        setApi(carouselApi);
 
-        setCurrent(api.selectedScrollSnap());
-        api.on('select', () => {
+        if (carouselApi) {
+            setCurrent(carouselApi.selectedScrollSnap());
+        }
+    };
+
+    React.useEffect(() => {
+        if (!api) {
+            return;
+        }
+
+        const onSelect = () => {
             setCurrent(api.selectedScrollSnap());
-        });
+        };
+
+        api.on('select', onSelect);
+        api.on('reInit', onSelect);
+
+        return () => {
+            api.off('select', onSelect);
+            api.off('reInit', onSelect);
+        };
     }, [api]);
 
     return (
@@ -304,7 +341,7 @@ function ArtistGalleryHoverCard({ artist }: { artist: Artist }) {
 
                 {/* Carrusel shadcn/ui con Embla */}
                 <Carousel
-                    setApi={setApi}
+                    setApi={handleSetApi}
                     opts={{
                         align: 'start',
                         loop: true,

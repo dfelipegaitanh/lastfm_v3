@@ -1,11 +1,13 @@
 # Spec Activa — `lastfm_v3`
 
-- **Rama actual:** `feat/ai-software-factory` (creada limpia desde `87f2086e`).
-- **Estado del código de aplicación:**
-  - Pipeline `php artisan lastfm:sync-weekly {user?} {--limit=}` funcional, refactorizado y limpio con 7 tablas `last_fm_*`, `FetchWeeklyTracksAction`, `PersistWeeklyChartAction` y `LastFmClient` cacheado.
-  - Frontend aún en estado base (`GET /` → `welcome.tsx` estático).
-  - Infraestructura de **AI Software Factory + Brain + Skills** recién instalada desde cero.
+- **Rama actual:** `feat/ai-software-factory` (base limpia `87f2086e`).
+- **Estado verificado en verde (QA `PASS`):**
+  - AI Software Factory + Brain + 4 Skills operativos.
+  - Dependencias PHP actualizadas (`Laravel 13.45`, `Inertia 3.8`, `Wayfinder 0.1.23`, `Laravel Boost 2.11.1`, `Pest 4.7.8`, `Pint 1.32.3`, `Rector 2.9.2`).
+  - Dependencias JS/TS actualizadas (`React 19.3.1`, `@inertiajs/react 3.11.0`, `Tailwind 4.3.5`, `Vite 8.4.1`, `TypeScript 6.0.3`, `ESLint 9.39.5` con sus 8 plugins instalados).
+  - Todos los quality gates pasan con exit code `0`: `php artisan test`, `pint --test`, `tsc --noEmit`, `eslint resources/js`, `npm run build`.
+  - `GET /` (`resources/js/pages/welcome.tsx`) funcional tal como lo confirmó el usuario.
 - **Próximos pasos sugeridos (esperando prioridad del usuario):**
-  1. **Blindar el baseline con tests Pest reales** (`LastFmClient`, `FetchWeeklyTracksAction`, `PersistWeeklyChartAction`, `LastFmSyncWeekly` usando `Http::fake()` y SQLite `:memory:`) antes de volver a refactorizar el sync o agregar nuevas features.
-  2. **Introducir DTOs tipados** (`app/Data/LastFm/`) de forma incremental y verificada por QA.
-  3. **Construir la primera vista real de estadísticas** usando el flujo Contract-First (`contracts/` → `backend-developer` → `frontend-developer` → `qa-engineer`).
+  1. Guardar URL local del proyecto en el Brain si el usuario la comparte (para pruebas browser).
+  2. Blindar el baseline `LastFmSyncWeekly` con tests Pest reales (`Http::fake()` + SQLite `:memory:`).
+  3. Definir la primera feature de negocio o refactor con DTOs usando el flujo Contract-First.

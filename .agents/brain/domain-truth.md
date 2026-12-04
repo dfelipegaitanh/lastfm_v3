@@ -5,8 +5,8 @@
 
 ## 1. Stack Real del Proyecto
 
-- **Backend:** Laravel 13 (`^13.0`), PHP `^8.3`, Inertia Laravel `^3.0`, Laravel Wayfinder `^0.1.14`, Pest `^4.4`, Laravel Pint `^1.27`, Rector `^2.4`.
-- **Frontend:** React `^19.2`, `@inertiajs/react` `^3.0`, TypeScript `^6.0`, Tailwind CSS `^4.0`, Vite `^8.0`, Radix UI / shadcn/ui, Lucide Icons, ESLint + Prettier.
+- **Backend:** Laravel `13.45` (`^13.0`), PHP `^8.3` (local `8.4`), Inertia Laravel `3.8` (`^3.0`), Laravel Wayfinder `0.1.23` (`^0.1.14`), Laravel Boost `2.11.1` (`^2.10` en `require-dev`), Pest `4.7.8` (`^4.4`), Laravel Pint `1.32.3` (`^1.27`), Rector `2.9.2` (`^2.4`).
+- **Frontend:** React `19.3.1`, `@inertiajs/react` / `@inertiajs/vite` `3.11.0`, TypeScript `6.0.3`, Tailwind CSS `4.3.5`, Vite `8.4.1` (`rolldown 1.3.4`), Radix UI / shadcn/ui, Lucide Icons, ESLint `9.39.5` + Prettier `3.10.2`.
 
 ## 2. Configuración (`.env` → `config/services.php` → código)
 
