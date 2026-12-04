@@ -1,0 +1,77 @@
+# Verdad del Dominio — `lastfm_v3`
+
+> **Baseline verificado contra código real:** commit `87f2086e` (rama `feat/ai-software-factory`).
+> **Regla de frescura:** si el código contradice este archivo, el código gana y este archivo se actualiza en el mismo cierre.
+
+## 1. Stack Real del Proyecto
+
+- **Backend:** Laravel 13 (`^13.0`), PHP `^8.3`, Inertia Laravel `^3.0`, Laravel Wayfinder `^0.1.14`, Pest `^4.4`, Laravel Pint `^1.27`, Rector `^2.4`.
+- **Frontend:** React `^19.2`, `@inertiajs/react` `^3.0`, TypeScript `^6.0`, Tailwind CSS `^4.0`, Vite `^8.0`, Radix UI / shadcn/ui, Lucide Icons, ESLint + Prettier.
+
+## 2. Configuración (`.env` → `config/services.php` → código)
+
+| Variable `.env` | Clave de config | Default | Uso real |
+| :--- | :--- | :--- | :--- |
+| `LASTFM_API_KEY` | `services.lastfm.key` | — | Inyectada por `LastFmClient` como `api_key`. **Secreto: jamás imprimir, loguear ni copiar a tests.** |
+| `LASTFM_USER` | `services.lastfm.user` | `svigle` | `LastFm::getDefaultUser()` y usuario por defecto de `lastfm:sync-weekly`. |
+| `LASTFM_API_URL` | `services.lastfm.url` | `http://ws.audioscrobbler.com/2.0/` | Base URL de `LastFmClient`. |
+| `LASTFM_TOP_SONGS` | `services.lastfm.top_songs` | `20` | `--limit` por defecto en `lastfm:sync-weekly` → se guarda como `last_fm_charts.play_count_limit`. |
+| `LASTFM_SHOW_LOGS` | `services.lastfm.show_logs` | `false` | Activa `activateQueryLog()` (`DB::listen`) y `renderLogStats()` en `LastFmSyncWeekly`. |
+
+- Leer **siempre** con `config('services.lastfm.*')`. Prohibido `env()` fuera de `config/`.
+
+## 3. Esquema Real de Base de Datos (7 tablas de dominio `last_fm_*`)
+
+| Tabla | Modelo (`App\Models\*`) | Columnas clave | Índices / Restricciones |
+| :--- | :--- | :--- | :--- |
+| `last_fm_charts` | `LastFmChart` (`#[WithoutTimestamps]`) | `id`, `from` (VARCHAR, cast `datetime`), `to` (VARCHAR, cast `datetime`), `user`, `synced` (bool), `play_count_limit` (int) | **UNIQUE `lfm_charts_user_from_limit_unique` (`user`, `from`, `play_count_limit`)** |
+| `last_fm_artists` | `LastFmArtist` | `id`, `name`, `mbid` (nullable), timestamps | UNIQUE `lfm_artists_name_unique` (`name`) |
+| `last_fm_albums` | `LastFmAlbum` | `id`, `last_fm_artist_id`, `name`, `mbid` (nullable), timestamps | INDEX `lfm_albums_artist_name_index` (`last_fm_artist_id`, `name`) |
+| `last_fm_tracks` | `LastFmTrack` | `id`, `last_fm_artist_id`, `last_fm_album_id`, `name`, `mbid` (nullable), timestamps | INDEX `lfm_tracks_artist_album_name_index` (`last_fm_artist_id`, `last_fm_album_id`, `name`) |
+| `last_fm_track_playcounts` | `LastFmTrackPlaycounts` | `id`, `last_fm_track_id`, `last_fm_chart_id`, `playcount` (int), `rank` (unsigned, nullable), timestamps | UNIQUE `lfm_playcounts_chart_track_unique` (`last_fm_chart_id`, `last_fm_track_id`) |
+| `last_fm_tags` | `LastFmTag` | `id`, `name`, timestamps | UNIQUE `lfm_tags_name_unique` (`name`) |
+| `last_fm_tag_last_fm_track` | *(pivot)* | `id`, `last_fm_tag_id`, `last_fm_track_id`, timestamps | UNIQUE `lfm_tag_track_unique` (`last_fm_tag_id`, `last_fm_track_id`); FKs con `cascadeOnDelete` |
+
+### Invariantes de dominio que nunca se pueden violar
+1. **`play_count_limit` es parte de la identidad de cada semana.** Toda consulta sobre `last_fm_charts` debe filtrar por `user` + `play_count_limit` (como `LastFmChart::existingCharts($user, $limit)`), o mezclará rankings de límites distintos.
+2. **`from` y `to` son columnas VARCHAR con cast `datetime:Y-m-d H:i:s`.** Comparar siempre usando `$chart->from->timestamp`, nunca comparando strings crudos.
+3. **Solo el pivot `last_fm_tag_last_fm_track` tiene FKs reales.** Las demás relaciones (`foreignIdFor`) no tienen constraint en BD; la integridad referencial depende del código.
+4. **Prohibido crear tablas o modelos paralelos genéricos** (`artists`, `tracks`, `charts`). Todo el dominio usa prefijo `last_fm_` / `LastFm*`.
+5. **Convenciones PHP de modelos:** `final class`, `declare(strict_types=1);`, PHP Attributes (`#[Fillable]`, `#[Hidden]`, `#[WithoutTimestamps]`).
+
+## 4. Pipeline Principal: `LastFmSyncWeekly` y sus Dependencias
+
+Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Commands/LastFmSyncWeekly.php`).
+
+1. **Resolución y telemetría:** toma `{user}` o `LastFm::getDefaultUser()`, y `--limit` o `config('services.lastfm.top_songs')`. Si `services.lastfm.show_logs` es `true`, engancha `DB::listen` en `activateQueryLog()`.
+2. **Descubrimiento de semanas:** pide `LastFm::getUserInfo($user)` (para `registered.unixtime`) y `LastFm::getWeeklyChartList($user)` (sin caché), filtra `$chart['to'] >= $registered` y carga `LastFmChart::existingCharts($user, $limit)`.
+3. **Lectura externa (`FetchWeeklyTracksAction::run($user, $limit, $lastFmChart)`):**
+   - Llama `LastFm::getWeeklyTrackList($user, $from, $to)`, corta con `take($limit)` si `$limit > 0`, y para cada track pide `LastFm::getTrackInfo($artist, $trackName)` para extraer `album.title`, `album.mbid` y `toptags.tag`.
+   - Devuelve una `Collection` de arrays con claves: `artist`, `artist_mbid`, `track`, `track_mbid`, `playcount`, `rank`, `album`, `album_mbid`, `tags`.
+   - Si lanza `Exception`, el comando registra con `Log::error` y continúa con la siguiente semana sin abortar el lote.
+4. **Persistencia idempotente (`PersistWeeklyChartAction::run($lastFmChart, $weeklyTrackList)`):**
+   - Usa mapas estáticos en memoria (`$artistIdMap`, `$albumIdMap`, `$trackIdMap`, `$tagIdMap`, `$trackTagsSyncedMap`) con `firstOrCreate`.
+   - Inserta tags con `DB::table('last_fm_tag_last_fm_track')->insertOrIgnore(...)`.
+   - Hace `LastFmTrackPlaycounts::upsert(...)` sobre `['last_fm_chart_id', 'last_fm_track_id']`.
+   - Solo al terminar marca `$lastFmChart->markAsSynced()`.
+
+## 5. Cliente HTTP y Caché (`App\Clients\LastFmClient`, Facade `App\Facades\LastFm`)
+
+- HTTP: `connectTimeout(5)`, `timeout(8)`, `retry(2, 200)`, `api_key` + `format=json`.
+- Caché: `Cache::rememberForever('lfm.'.md5($method.serialize($params)))` (en local sobre `CACHE_STORE=file`) para todos los métodos **excepto** `user.getweeklychartlist` (`cache: false`).
+- Todo consumo externo pasa por `app/Clients/<Servicio>Client.php` (`resolve()` + `callLog`), nunca `Http::` suelto en Actions o Controllers.
+
+## 6. Reset de Datos y Rutas Actuales
+
+- **Reset (`database/seeders/ResetLastFm.php`):** llamado por `DatabaseSeeder`. Hace `TRUNCATE` de las 7 tablas `last_fm_*` dentro de `Schema::withoutForeignKeyConstraints()`. No toca `users` ni la caché. Debe actualizarse si una migración agrega o elimina una tabla del dominio.
+- **Rutas (`routes/web.php`):** solo existe `GET /` (`name('home')`) devolviendo `Inertia::render('welcome')` (página placeholder sin datos de backend).
+- **Tests:** `phpunit.xml` corre con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Hoy solo existen `ExampleTest.php` (Unit y Feature).
+
+## 7. Comandos Prohibidos sin Aprobación Explícita del Usuario
+
+Ningún agente ejecuta estos comandos sin permiso explícito del usuario en el turno actual:
+- `php artisan db:seed`, `migrate:fresh`, `migrate:refresh`, `migrate:reset`, `migrate:rollback`, `db:wipe`
+- `php artisan migrate` contra BD local (solo tras revisar `php artisan migrate --pretend`)
+- `php artisan lastfm:sync-weekly` (consume API real y escribe BD local)
+- `php artisan cache:clear` / `cache:forget lfm.*` (borra caché permanente de Last.fm)
+- Cualquier comando que imprima o vuelque `.env`
