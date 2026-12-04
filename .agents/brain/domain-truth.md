@@ -55,16 +55,24 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
    - Hace `LastFmTrackPlaycounts::upsert(...)` sobre `['last_fm_chart_id', 'last_fm_track_id']`.
    - Solo al terminar marca `$lastFmChart->markAsSynced()`.
 
-## 5. Cliente HTTP y Caché (`App\Clients\LastFmClient`, Facade `App\Facades\LastFm`)
+## 5. Cliente HTTP, API Last.fm y Caché (`App\Clients\LastFmClient`, Facade `App\Facades\LastFm`)
 
-- HTTP: `connectTimeout(5)`, `timeout(8)`, `retry(2, 200)`, `api_key` + `format=json`.
-- Caché: `Cache::rememberForever('lfm.'.md5($method.serialize($params)))` (en local sobre `CACHE_STORE=file`) para todos los métodos **excepto** `user.getweeklychartlist` (`cache: false`).
+- **Documentación oficial:** https://www.last.fm/api (catálogo local bajo demanda: `lastfm_api_reference.md` en la raíz; no copiar endpoints no usados al Brain).
+- **HTTP:** `connectTimeout(5)`, `timeout(8)`, `retry(2, 200)`, `api_key` + `format=json`.
+- **Caché:** `Cache::rememberForever('lfm.'.md5($method.serialize($params)))` (`CACHE_STORE=file` en local) para todos los métodos **excepto** `user.getweeklychartlist` (`cache: false`).
+- **Únicos 5 métodos definidos hoy (no agregar otros sin pedido explícito; si se suma uno, registrarlo aquí y añadir fixture en tests):**
+  - `user.getinfo` → `user` (`registered.unixtime`) — cache forever.
+  - `user.getweeklychartlist` → `weeklychartlist.chart` (`from`, `to`) — **sin caché**.
+  - `user.getweeklytrackchart` → `weeklytrackchart.track` (`name`, `mbid`, `playcount`, `artist.#text`, `artist.mbid`, `@attr.rank`) — cache forever.
+  - `track.getinfo` → `track` (`album.title`, `album.mbid`, `toptags.tag[].name`) — cache forever.
+  - `album.getinfo` → `album` — cache forever *(definido en el cliente, sin uso actual en pipeline)*.
+- **Quirks JSON de Last.fm:** las claves usan `#text` y `@attr` (p. ej. `artist.#text`, `@attr.rank`), y campos numéricos (`playcount`, `rank`, `unixtime`) llegan como strings → castear explícitamente a `int`. Los ejemplos completos de respuestas viven como fixtures en `tests/Fixtures/LastFm/`, no en el Brain.
 - Todo consumo externo pasa por `app/Clients/<Servicio>Client.php` (`resolve()` + `callLog`), nunca `Http::` suelto en Actions o Controllers.
 
 ## 6. Reset de Datos y Rutas Actuales
 
 - **Reset (`database/seeders/ResetLastFm.php`):** llamado por `DatabaseSeeder`. Hace `TRUNCATE` de las 7 tablas `last_fm_*` dentro de `Schema::withoutForeignKeyConstraints()`. No toca `users` ni la caché. Debe actualizarse si una migración agrega o elimina una tabla del dominio.
-- **Rutas (`routes/web.php`):** solo existe `GET /` (`name('home')`) devolviendo `Inertia::render('welcome')` (página placeholder sin datos de backend).
+- **Rutas (`routes/web.php`):** solo existe `GET /` (`name('home')`) devolviendo `Inertia::render('welcome')` (directorio estático actual funcional, sin props de backend).
 - **Tests:** `phpunit.xml` corre con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Hoy solo existen `ExampleTest.php` (Unit y Feature).
 
 ## 7. Comandos Prohibidos sin Aprobación Explícita del Usuario
