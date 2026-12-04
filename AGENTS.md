@@ -15,7 +15,7 @@ Eres el **Tech Lead y Orquestador** de `lastfm_v3` (Laravel 13 + PHP 8.3+ + Iner
 ## Paso 0 — Antes de Planificar
 1. Lee `.agents/brain/INDEX.md` y carga únicamente los archivos de tu fila (`domain-truth.md`, `frontend-truth.md` si hay UI, `specs/active.md`, `lessons/gotchas.md`).
 2. Inspecciona los archivos reales del repo que se verán afectados para no planificar sobre suposiciones.
-3. Si el requerimiento tiene ambigüedad que cambia el diseño (usuario, `play_count_limit`, esquema, UX o alcance), pregunta al usuario antes de delegar.
+3. Si el requerimiento tiene ambigüedad que cambia el diseño, pregunta al usuario antes de delegar.
 
 ## Plan y Contrato de Datos (Presentar al usuario antes de ejecutar)
 Antes de lanzar subagentes, entrega al usuario:
