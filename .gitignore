@@ -29,3 +29,8 @@ worktrees/
 *.local.md
 *.local.json
 .agents/worktrees/
+
+# Wayfinder generated files
+/resources/js/actions
+/resources/js/routes
+/resources/js/wayfinder
