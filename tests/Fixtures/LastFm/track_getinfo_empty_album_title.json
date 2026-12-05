@@ -1,0 +1,45 @@
+{
+    "track": {
+        "name": "Untitled Demo",
+        "mbid": "",
+        "url": "https://www.last.fm/music/Radiohead/_/Untitled+Demo",
+        "duration": "180000",
+        "streamable": {
+            "#text": "0",
+            "fulltrack": "0"
+        },
+        "listeners": "1000",
+        "playcount": "5000",
+        "artist": {
+            "name": "Radiohead",
+            "mbid": "a74b1b7f-71a5-4011-9441-d0b5e4122711",
+            "url": "https://www.last.fm/music/Radiohead"
+        },
+        "album": {
+            "artist": "Radiohead",
+            "title": "   ",
+            "mbid": "",
+            "url": ""
+        },
+        "toptags": {
+            "tag": [
+                {
+                    "name": "alternative rock",
+                    "url": "https://www.last.fm/tag/alternative+rock"
+                },
+                {
+                    "name": "alternative rock",
+                    "url": "https://www.last.fm/tag/alternative+rock"
+                },
+                {
+                    "name": "   ",
+                    "url": ""
+                },
+                {
+                    "name": "indie",
+                    "url": "https://www.last.fm/tag/indie"
+                }
+            ]
+        }
+    }
+}

@@ -16,11 +16,11 @@ final class LastFmAlbum extends Model
 {
     public function artist(): BelongsTo
     {
-        return $this->belongsTo(LastFmArtist::class);
+        return $this->belongsTo(LastFmArtist::class, 'last_fm_artist_id');
     }
 
     public function tracks(): HasMany
     {
-        return $this->hasMany(LastFmTrack::class);
+        return $this->hasMany(LastFmTrack::class, 'last_fm_album_id');
     }
 }

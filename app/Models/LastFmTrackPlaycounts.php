@@ -7,19 +7,19 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['playcount', 'last_fm_track_id', 'rank'])]
+#[Fillable(['last_fm_chart_id', 'last_fm_track_id', 'playcount', 'rank'])]
 #[Hidden(['created_at', 'updated_at'])]
 final class LastFmTrackPlaycounts extends Model
 {
-    public function chart(): HasOne
+    public function chart(): BelongsTo
     {
-        return $this->hasOne(LastFmChart::class, 'id', 'last_fm_chart_id');
+        return $this->belongsTo(LastFmChart::class, 'last_fm_chart_id');
     }
 
-    public function track(): HasOne
+    public function track(): BelongsTo
     {
-        return $this->hasOne(LastFmTrack::class, 'id', 'last_fm_track_id');
+        return $this->belongsTo(LastFmTrack::class, 'last_fm_track_id');
     }
 }

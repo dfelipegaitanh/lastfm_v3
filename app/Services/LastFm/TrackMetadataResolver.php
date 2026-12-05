@@ -1,0 +1,195 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\LastFm;
+
+use App\Clients\LastFmClient;
+use App\Data\LastFm\EnrichedWeeklyTrackData;
+use App\Data\LastFm\TrackMetadataData;
+use App\Data\LastFm\WeeklyTrackEntryData;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+use function array_chunk;
+use function array_map;
+use function array_unique;
+use function array_values;
+use function is_string;
+use function mb_trim;
+
+final class TrackMetadataResolver
+{
+    private const int DB_LOOKUP_CHUNK_SIZE = 400;
+
+    /** @var array<string, TrackMetadataData> */
+    private array $memoryCache = [];
+
+    public function __construct(
+        private readonly LastFmClient $client,
+    ) {}
+
+    /**
+     * @param  Collection<int, WeeklyTrackEntryData>  $entries
+     * @return Collection<int, EnrichedWeeklyTrackData>
+     */
+    public function resolveBatch(Collection $entries): Collection
+    {
+        if ($entries->isEmpty()) {
+            return new Collection;
+        }
+
+        /** @var array<string, WeeklyTrackEntryData> $unresolved */
+        $unresolved = [];
+
+        foreach ($entries as $entry) {
+            $key = $entry->lookupKey();
+
+            if (isset($this->memoryCache[$key])) {
+                continue;
+            }
+
+            if (mb_trim($entry->artist) === '' || mb_trim($entry->track) === '') {
+                $this->memoryCache[$key] = TrackMetadataData::unknown();
+
+                continue;
+            }
+
+            $unresolved[$key] ??= $entry;
+        }
+
+        if ($unresolved !== []) {
+            $unresolved = $this->resolveFromLocalCatalog($unresolved);
+        }
+
+        if ($unresolved !== []) {
+            $this->resolveFromApi($unresolved);
+        }
+
+        return $entries
+            ->map(fn (WeeklyTrackEntryData $entry): EnrichedWeeklyTrackData => new EnrichedWeeklyTrackData(
+                entry: $entry,
+                metadata: $this->memoryCache[$entry->lookupKey()] ?? TrackMetadataData::unknown(),
+            ))
+            ->values();
+    }
+
+    /**
+     * @param  array<string, WeeklyTrackEntryData>  $unresolved
+     */
+    private function resolveFromApi(array $unresolved): void
+    {
+        /** @var array<string, array{artist: string, track: string}> $pairs */
+        $pairs = [];
+
+        foreach ($unresolved as $key => $entry) {
+            $pairs[$key] = [
+                'artist' => $entry->artist,
+                'track' => $entry->track,
+            ];
+        }
+
+        $fetched = $this->client->fetchTrackMetadataBatch($pairs);
+
+        foreach ($unresolved as $key => $entry) {
+            $this->memoryCache[$key] = $fetched[$key] ?? TrackMetadataData::unknown();
+        }
+    }
+
+    /**
+     * @param  array<string, WeeklyTrackEntryData>  $unresolved
+     * @return array<string, WeeklyTrackEntryData>
+     */
+    private function resolveFromLocalCatalog(array $unresolved): array
+    {
+        /** @var array<int, array{key: string, album: string, albumMbid: ?string, tags: array<string, string>}> $tracksById */
+        $tracksById = [];
+
+        foreach (array_chunk($unresolved, self::DB_LOOKUP_CHUNK_SIZE, true) as $chunk) {
+            $artistNames = array_values(array_unique(array_map(
+                static fn (WeeklyTrackEntryData $entry): string => $entry->artist,
+                $chunk,
+            )));
+            $trackNames = array_values(array_unique(array_map(
+                static fn (WeeklyTrackEntryData $entry): string => $entry->track,
+                $chunk,
+            )));
+
+            $rows = DB::table('last_fm_tracks')
+                ->join('last_fm_artists', 'last_fm_artists.id', '=', 'last_fm_tracks.last_fm_artist_id')
+                ->leftJoin('last_fm_albums', 'last_fm_albums.id', '=', 'last_fm_tracks.last_fm_album_id')
+                ->leftJoin('last_fm_tag_last_fm_track', 'last_fm_tag_last_fm_track.last_fm_track_id', '=', 'last_fm_tracks.id')
+                ->leftJoin('last_fm_tags', 'last_fm_tags.id', '=', 'last_fm_tag_last_fm_track.last_fm_tag_id')
+                ->whereIn('last_fm_artists.name', $artistNames)
+                ->whereIn('last_fm_tracks.name', $trackNames)
+                ->orderBy('last_fm_tracks.id')
+                ->get([
+                    'last_fm_tracks.id as track_id',
+                    'last_fm_artists.name as artist_name',
+                    'last_fm_tracks.name as track_name',
+                    'last_fm_albums.name as album_name',
+                    'last_fm_albums.mbid as album_mbid',
+                    'last_fm_tags.name as tag_name',
+                ]);
+
+            foreach ($rows as $row) {
+                $key = ($row->artist_name)."\0".($row->track_name);
+
+                if (! isset($unresolved[$key])) {
+                    continue;
+                }
+
+                $trackId = (int) $row->track_id;
+
+                if (! isset($tracksById[$trackId])) {
+                    $albumName = is_string($row->album_name) && mb_trim($row->album_name) !== ''
+                        ? $row->album_name
+                        : TrackMetadataData::UNKNOWN_ALBUM;
+                    $albumMbid = is_string($row->album_mbid) && $row->album_mbid !== ''
+                        ? $row->album_mbid
+                        : null;
+
+                    $tracksById[$trackId] = [
+                        'key' => $key,
+                        'album' => $albumName,
+                        'albumMbid' => $albumMbid,
+                        'tags' => [],
+                    ];
+                }
+
+                if (is_string($row->tag_name) && mb_trim($row->tag_name) !== '') {
+                    $tracksById[$trackId]['tags'][$row->tag_name] = $row->tag_name;
+                }
+            }
+        }
+
+        /** @var array<string, TrackMetadataData> $resolvedFromDb */
+        $resolvedFromDb = [];
+
+        foreach ($tracksById as $trackData) {
+            $key = $trackData['key'];
+            $candidate = new TrackMetadataData(
+                album: $trackData['album'],
+                albumMbid: $trackData['albumMbid'],
+                tags: array_values($trackData['tags']),
+            );
+
+            if (
+                ! isset($resolvedFromDb[$key])
+                || (
+                    $resolvedFromDb[$key]->album === TrackMetadataData::UNKNOWN_ALBUM
+                    && $candidate->album !== TrackMetadataData::UNKNOWN_ALBUM
+                )
+            ) {
+                $resolvedFromDb[$key] = $candidate;
+            }
+        }
+
+        foreach ($resolvedFromDb as $key => $metadata) {
+            $this->memoryCache[$key] = $metadata;
+            unset($unresolved[$key]);
+        }
+
+        return $unresolved;
+    }
+}

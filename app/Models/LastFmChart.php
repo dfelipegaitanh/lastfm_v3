@@ -8,8 +8,8 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Support\Collection;
 
 #[WithoutTimestamps]
@@ -22,10 +22,10 @@ final class LastFmChart extends Model
         return self::where('user', $user)
             ->where('play_count_limit', $limit)
             ->get()
-            ->keyBy(fn (LastFmChart $c) => $c->from->timestamp);
+            ->keyBy(fn (self $c): int => $c->from->timestamp);
     }
 
-    public static function forChart(string $from, string $to, int $limit, string $user): static
+    public static function forChart(string|int $from, string|int $to, int $limit, string $user): static
     {
         return self::create([
             'from' => $from,
@@ -43,12 +43,17 @@ final class LastFmChart extends Model
 
     public function trackPlaycounts(): HasMany
     {
-        return $this->hasMany(LastFmTrackPlaycounts::class);
+        return $this->hasMany(LastFmTrackPlaycounts::class, 'last_fm_chart_id');
     }
 
-    public function tracks(): HasManyThrough
+    public function tracks(): BelongsToMany
     {
-        return $this->hasManyThrough(LastFmTrack::class, LastFmTrackPlaycounts::class);
+        return $this->belongsToMany(
+            LastFmTrack::class,
+            'last_fm_track_playcounts',
+            'last_fm_chart_id',
+            'last_fm_track_id',
+        )->withPivot(['playcount', 'rank'])->withTimestamps();
     }
 
     protected function casts(): array
@@ -56,6 +61,7 @@ final class LastFmChart extends Model
         return [
             'from' => 'datetime:Y-m-d H:i:s',
             'to' => 'datetime:Y-m-d H:i:s',
+            'synced' => 'boolean',
         ];
     }
 }

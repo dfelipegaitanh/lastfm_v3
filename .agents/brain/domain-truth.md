@@ -1,6 +1,6 @@
 # Verdad del Dominio — `lastfm_v3`
 
-> **Baseline verificado contra código real:** commit `87f2086e` (rama `feat/ai-software-factory`).
+> **Baseline verificado contra código real:** rama `feat/lastfm-sync-v2` (base `f612eee`).
 > **Regla de frescura:** si el código contradice este archivo, el código gana y este archivo se actualiza en el mismo cierre.
 
 ## 1. Stack Real del Proyecto
@@ -24,10 +24,10 @@
 
 | Tabla | Modelo (`App\Models\*`) | Columnas clave | Índices / Restricciones |
 | :--- | :--- | :--- | :--- |
-| `last_fm_charts` | `LastFmChart` (`#[WithoutTimestamps]`) | `id`, `from` (VARCHAR, cast `datetime`), `to` (VARCHAR, cast `datetime`), `user`, `synced` (bool en BD; sin cast en modelo), `play_count_limit` (int) | **UNIQUE `lfm_charts_user_from_limit_unique` (`user`, `from`, `play_count_limit`)** |
+| `last_fm_charts` | `LastFmChart` (`#[WithoutTimestamps]`) | `id`, `from` (VARCHAR, cast `datetime`), `to` (VARCHAR, cast `datetime`), `user`, `synced` (bool, cast `boolean`), `play_count_limit` (int) | **UNIQUE `lfm_charts_user_from_limit_unique` (`user`, `from`, `play_count_limit`)** |
 | `last_fm_artists` | `LastFmArtist` | `id`, `name`, `mbid` (nullable), timestamps | UNIQUE `lfm_artists_name_unique` (`name`) |
-| `last_fm_albums` | `LastFmAlbum` | `id`, `last_fm_artist_id`, `name`, `mbid` (nullable), timestamps | INDEX `lfm_albums_artist_name_index` (`last_fm_artist_id`, `name`) |
-| `last_fm_tracks` | `LastFmTrack` | `id`, `last_fm_artist_id`, `last_fm_album_id`, `name`, `mbid` (nullable), timestamps | INDEX `lfm_tracks_artist_album_name_index` (`last_fm_artist_id`, `last_fm_album_id`, `name`) |
+| `last_fm_albums` | `LastFmAlbum` | `id`, `last_fm_artist_id`, `name`, `mbid` (nullable), timestamps | UNIQUE `lfm_albums_artist_name_unique` (`last_fm_artist_id`, `name`) *(migración `2026_12_04_000001`)* |
+| `last_fm_tracks` | `LastFmTrack` | `id`, `last_fm_artist_id`, `last_fm_album_id`, `name`, `mbid` (nullable), timestamps | UNIQUE `lfm_tracks_artist_album_name_unique` (`last_fm_artist_id`, `last_fm_album_id`, `name`) + INDEX `lfm_tracks_artist_name_index` (`last_fm_artist_id`, `name`) |
 | `last_fm_track_playcounts` | `LastFmTrackPlaycounts` | `id`, `last_fm_track_id`, `last_fm_chart_id`, `playcount` (int), `rank` (unsigned, nullable), timestamps | UNIQUE `lfm_playcounts_chart_track_unique` (`last_fm_chart_id`, `last_fm_track_id`) |
 | `last_fm_tags` | `LastFmTag` | `id`, `name`, timestamps | UNIQUE `lfm_tags_name_unique` (`name`) |
 | `last_fm_tag_last_fm_track` | *(pivot)* | `id`, `last_fm_tag_id`, `last_fm_track_id`, timestamps | UNIQUE `lfm_tag_track_unique` (`last_fm_tag_id`, `last_fm_track_id`); FKs con `cascadeOnDelete` |
@@ -55,11 +55,25 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
    - Hace `LastFmTrackPlaycounts::upsert(...)` sobre `['last_fm_chart_id', 'last_fm_track_id']`.
    - Solo al terminar marca `$lastFmChart->markAsSynced()`.
 
+### Pipeline v2 Paralelo (`lastfm:sync-weekly-v2`, ADR-0004)
+
+Comando: `php artisan lastfm:sync-weekly-v2 {user?} {--limit=}` (`app/Console/Commands/SyncWeeklyChartsV2.php`). Coexiste sin modificar `lastfm:sync-weekly` ni sus actions legacy.
+
+1. **Validación:** retorna `self::FAILURE` si falta `{user}` o `--limit <= 0`.
+2. **Descubrimiento (`DiscoverWeeklyChartsAction`):** usa `LastFmClient::fetchUserProfile()` + `fetchWeeklyChartWindows()` (`cache: false`), filtra con `ChartWindowData::isOnOrAfter($profile->registeredAt)` (entero estricto).
+3. **Orquestación (`SyncUserWeeklyChartsAction`):** desacoplada de CLI, crea instancias frescas por corrida (cero estado `static`) de `LastFmSyncTelemetry`, `TrackMetadataResolver` y `WeeklyChartCatalogWriter`; maneja errores por semana con `try/catch (Throwable)` + `Log::error`.
+4. **Resolución 3 niveles (`TrackMetadataResolver`):** memoria de la corrida → 1 query batch en BD local (`last_fm_tracks` + relaciones) → `LastFmClient::fetchTrackMetadataBatch()` (`Http::pool()` concurrente) solo para tracks desconocidos.
+5. **Persistencia set-based O(1) (`WeeklyChartCatalogWriter`):** dentro de `DB::transaction()`, bulk `insertOrIgnore` + 1 `SELECT` por entidad (`LastFmArtist`, `LastFmAlbum`, `LastFmTrack`, `LastFmTag`, sin `mbid` en criterio único), `insertOrIgnore` batch en pivot, `upsert` deduplicado en `last_fm_track_playcounts` y `$chart->markAsSynced()` atómico.
+6. **DTOs & Excepción:** `app/Data/LastFm/*` (9 `final readonly` DTOs + `WeekSyncStatus` enum) y `app/Exceptions/LastFmApiException.php`.
+
 ## 5. Cliente HTTP, API Last.fm y Caché (`App\Clients\LastFmClient`, Facade `App\Facades\LastFm`)
 
 - **Documentación oficial:** https://www.last.fm/api (catálogo local bajo demanda: `lastfm_api_reference.md` en la raíz; no copiar endpoints no usados al Brain).
 - **HTTP:** `connectTimeout(5)`, `timeout(8)`, `retry(2, 200)`, `api_key` + `format=json`.
-- **Caché:** `Cache::rememberForever('lfm.'.md5($method.serialize($params)))` (`CACHE_STORE=file` en local) para todos los métodos **excepto** `user.getweeklychartlist` (`cache: false`).
+- **Caché:**
+  - **Legacy (v1):** `Cache::rememberForever('lfm.'.md5($method.serialize($params)))` (`CACHE_STORE=file` en local) para los métodos originales (`getUserInfo`, `getWeeklyTrackList`, `getTrackInfo`, `getAlbumInfo`); `getWeeklyChartList` usa `cache: false`.
+  - **v2 (aislado):** `lastfm:v2:{method}:{sha256(canonical_json_params)}` (`LastFmClient::v2CacheKey()`). En v2 `cache: false` nunca lee ni escribe caché, errores HTTP 200 con `{"error": ...}` y fallos HTTP lanzan `LastFmApiException` (sin cachear y sin exponer `api_key`), y la telemetría (`getV2CallLog`, `getV2CallCount`, `getV2CacheHitCount`) es por instancia.
+- **Singleton:** `LastFmServiceProvider` registra `App\Clients\LastFmClient` como singleton.
 - **Únicos 5 métodos definidos hoy (no agregar otros sin pedido explícito; si se suma uno, registrarlo aquí y añadir fixture en tests):**
   - `user.getinfo` → `user` (`registered.unixtime`) — cache forever.
   - `user.getweeklychartlist` → `weeklychartlist.chart` (`from`, `to`) — **sin caché**.
@@ -73,13 +87,13 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
 
 - **Reset (`database/seeders/ResetLastFm.php`):** llamado por `DatabaseSeeder`. Hace `TRUNCATE` de las 7 tablas `last_fm_*` dentro de `Schema::withoutForeignKeyConstraints()`. No toca `users` ni la caché. Debe actualizarse si una migración agrega o elimina una tabla del dominio.
 - **Rutas (`routes/web.php`):** solo existe `GET /` (`name('home')`) devolviendo `Inertia::render('welcome')` (directorio estático actual funcional, sin props de backend).
-- **Tests:** `phpunit.xml` corre `Unit`, `Feature` y `Browser` (`tests/Browser`) con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Suite Pest activa: `42` tests (`336` assertions) cubriendo `HomePageTest` (HTTP/Blade/assets de `/`), `HomePageBrowserTest` (Chromium real sobre `/`: tabla accesible, LCP, `ColorSchemeToggle`, `HoverCard` + Embla Carousel, responsive), `LastFmClientTest`, `FetchWeeklyTracksActionTest`, `PersistWeeklyChartActionTest`, `LastFmChartModelTest` (+ `ResetLastFm`) y `LastFmSyncWeeklyCommandTest`, con 9 fixtures compartidos en `tests/Fixtures/LastFm/` y `tests/Support/LastFmTestHelper.php`. *(Nota: la suite `Browser` consume `public/build/`, ejecutar `npm run build` tras cambios en `resources/`).*
+- **Tests:** `phpunit.xml` corre `Unit`, `Feature` y `Browser` (`tests/Browser`) con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Suite Pest activa: `84` tests (`615` assertions) — 42 existentes intactos (`HomePageTest`, `HomePageBrowserTest` + 5 suites v1) + 42 nuevos v2 (`tests/Unit/LastFm/*` y `tests/Feature/LastFm/V2/*`), con 14 fixtures compartidos en `tests/Fixtures/LastFm/`. *(Nota: la suite `Browser` consume `public/build/`, ejecutar `npm run build` tras cambios en `resources/`).*
 
 ## 7. Comandos Prohibidos sin Aprobación Explícita del Usuario
 
 Ningún agente ejecuta estos comandos sin permiso explícito del usuario en el turno actual:
 - `php artisan db:seed`, `migrate:fresh`, `migrate:refresh`, `migrate:reset`, `migrate:rollback`, `db:wipe`
 - `php artisan migrate` contra BD local (solo tras revisar `php artisan migrate --pretend`)
-- `php artisan lastfm:sync-weekly` (consume API real y escribe BD local)
+- `php artisan lastfm:sync-weekly` / `php artisan lastfm:sync-weekly-v2` (consumen API real y escriben BD local)
 - `php artisan cache:clear` / `cache:forget lfm.*` (borra caché permanente de Last.fm)
 - Cualquier comando que imprima o vuelque `.env`

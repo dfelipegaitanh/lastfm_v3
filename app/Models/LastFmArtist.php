@@ -15,11 +15,11 @@ final class LastFmArtist extends Model
 {
     public function albums(): HasMany
     {
-        return $this->hasMany(LastFmAlbum::class);
+        return $this->hasMany(LastFmAlbum::class, 'last_fm_artist_id');
     }
 
     public function tracks(): HasMany
     {
-        return $this->hasMany(LastFmTrack::class);
+        return $this->hasMany(LastFmTrack::class, 'last_fm_artist_id');
     }
 }

@@ -7,6 +7,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -18,29 +19,34 @@ final class LastFmTrack extends Model
 {
     public function album(): BelongsTo
     {
-        return $this->belongsTo(LastFmAlbum::class);
+        return $this->belongsTo(LastFmAlbum::class, 'last_fm_album_id');
     }
 
     public function artist(): BelongsTo
     {
-        return $this->belongsTo(LastFmArtist::class);
-    }
-
-    #[Scope]
-    public function byArtistName(string $artistName): void
-    {
-        $this->whereHas('artist', function ($query) use ($artistName): void {
-            $query->where('name', $artistName);
-        });
+        return $this->belongsTo(LastFmArtist::class, 'last_fm_artist_id');
     }
 
     public function playcounts(): HasMany
     {
-        return $this->hasMany(LastFmTrackPlaycounts::class);
+        return $this->hasMany(LastFmTrackPlaycounts::class, 'last_fm_track_id');
     }
 
     public function tags(): BelongsToMany
     {
-        return $this->belongsToMany(LastFmTag::class);
+        return $this->belongsToMany(
+            LastFmTag::class,
+            'last_fm_tag_last_fm_track',
+            'last_fm_track_id',
+            'last_fm_tag_id',
+        );
+    }
+
+    #[Scope]
+    protected function byArtistName(Builder $query, string $artistName): void
+    {
+        $query->whereHas('artist', function (Builder $artistQuery) use ($artistName): void {
+            $artistQuery->where('name', $artistName);
+        });
     }
 }

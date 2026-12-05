@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
-use App\Services\LastFmClient;
+use App\Clients\LastFmClient;
 use Illuminate\Support\ServiceProvider;
 
 final class LastFmServiceProvider extends ServiceProvider
@@ -22,7 +22,7 @@ final class LastFmServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->singleton(LastFmClient::class, function ($app): LastFmClient {
+        $this->app->singleton(LastFmClient::class, function (): LastFmClient {
             return new LastFmClient;
         });
     }

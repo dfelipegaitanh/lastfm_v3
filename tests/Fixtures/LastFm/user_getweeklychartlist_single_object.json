@@ -1,0 +1,12 @@
+{
+    "weeklychartlist": {
+        "chart": {
+            "#text": "",
+            "from": "1704067200",
+            "to": "1704672000"
+        },
+        "@attr": {
+            "user": "testuser"
+        }
+    }
+}

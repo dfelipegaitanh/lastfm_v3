@@ -22,7 +22,8 @@
   - `decisions/0001-sync-pipeline-and-cache.md`
   - `decisions/0002-contract-first-architecture.md`
   - `decisions/0003-frontend-design-system-and-tooling.md`
-- **Contratos:** `contracts/_template.md` + un archivo por pantalla/endpoint Inertia.
+  - `decisions/0004-lastfm-sync-v2-parallel-pipeline.md`
+- **Contratos:** `contracts/_template.md`, `contracts/lastfm-sync-v2.md` + un archivo por pantalla/endpoint Inertia.
 - **Episódica:** `lessons/gotchas.md` — Trampas reales (backend + frontend) y deuda técnica rastreada.
 - **Trabajo en curso:** `specs/active.md` — Estado actual de la rama y próximos objetivos.
 - **Gobernanza:** `PROTOCOL.md` — Permisos, *Learning Loop* y dieta de tamaño.

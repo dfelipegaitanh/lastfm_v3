@@ -1,0 +1,21 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Data\LastFm;
+
+final readonly class SyncRunSummaryData
+{
+    public function __construct(
+        public string $user,
+        public int $limit,
+        public int $registeredAt,
+        public int $totalWeeks,
+        public int $syncedCount,
+        public int $skippedCount,
+        public int $emptyCount,
+        public int $failedCount,
+        public float $elapsedSeconds,
+        public SyncTelemetrySnapshotData $telemetry,
+    ) {}
+}

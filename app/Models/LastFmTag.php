@@ -13,6 +13,11 @@ final class LastFmTag extends Model
 {
     public function tracks(): BelongsToMany
     {
-        return $this->belongsToMany(LastFmTrack::class);
+        return $this->belongsToMany(
+            LastFmTrack::class,
+            'last_fm_tag_last_fm_track',
+            'last_fm_tag_id',
+            'last_fm_track_id',
+        );
     }
 }

@@ -1,0 +1,31 @@
+{
+    "track": {
+        "name": "Hyperballad",
+        "mbid": "4b6d8f29-8a3b-4c2d-9f4e-5a6b7c8d9e0f",
+        "url": "https://www.last.fm/music/Bj%C3%B6rk/_/Hyperballad",
+        "duration": "321000",
+        "streamable": {
+            "#text": "0",
+            "fulltrack": "0"
+        },
+        "listeners": "950000",
+        "playcount": "9200000",
+        "artist": {
+            "name": "Björk",
+            "mbid": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb",
+            "url": "https://www.last.fm/music/Bj%C3%B6rk"
+        },
+        "album": {
+            "artist": "Björk",
+            "title": "Post",
+            "mbid": "",
+            "url": "https://www.last.fm/music/Bj%C3%B6rk/Post"
+        },
+        "toptags": {
+            "tag": {
+                "name": "electronic",
+                "url": "https://www.last.fm/tag/electronic"
+            }
+        }
+    }
+}

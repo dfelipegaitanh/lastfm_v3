@@ -1,14 +1,12 @@
 # Spec Activa — `lastfm_v3`
 
-- **Rama actual:** `feat/ai-software-factory` (base limpia `87f2086e`).
+- **Rama actual:** `feat/lastfm-sync-v2` (creada desde `feat/ai-software-factory` @ `f612eee`).
 - **Estado verificado en verde (QA `PASS`):**
-  - AI Software Factory + Brain + 4 Skills operativos.
-  - Dependencias PHP actualizadas (`Laravel 13.45`, `Inertia 3.8`, `Wayfinder 0.1.23`, `Laravel Boost 2.11.1`, `Pest 4.7.8`, `Pint 1.32.3`, `Rector 2.9.2`).
-  - Dependencias JS/TS actualizadas (`React 19.3.1`, `@inertiajs/react 3.11.0`, `Tailwind 4.3.5`, `Vite 8.4.1`, `TypeScript 6.0.3`, `ESLint 9.39.5` con sus 8 plugins instalados).
-  - Todos los quality gates pasan con exit code `0`: `php artisan test` (`42` tests, `336` assertions — Unit + Feature + Browser en Chromium real), `pint --dirty --test`, `tsc --noEmit`, `npx eslint resources/js`, `npm run build`.
-  - Suite Pest completa implementada y auditada (`tests/Fixtures/LastFm/` con 9 fixtures compartidos sin payloads inline, `tests/Support/LastFmTestHelper.php`, `tests/Feature/HomePageTest.php`, `tests/Browser/HomePageBrowserTest.php` y 5 suites en `tests/Feature/LastFm/`).
-  - `GET /` (`resources/js/pages/welcome.tsx`) funcional tal como lo confirmó el usuario.
-- **Próximos pasos sugeridos (esperando prioridad del usuario):**
-  1. Decidir qué bugs reportados en `app/` corregir primero (sin haber tocado `app/` todavía; ver lista en `lessons/gotchas.md`).
-  2. Guardar URL local del proyecto en el Brain si el usuario la comparte (para pruebas browser).
-  3. Definir la primera feature de negocio o refactor con DTOs usando el flujo Contract-First.
+  - Pipeline paralelo **`lastfm:sync-weekly-v2`** implementado sin eliminar ni modificar el comando/actions/tests v1 (ADR-0004, contrato `.agents/brain/contracts/lastfm-sync-v2.md`).
+  - Migración aditiva `database/migrations/2026_12_04_000001_upgrade_last_fm_catalog_indexes.php` (UNIQUE en álbumes/tracks + índice `(last_fm_artist_id, name)`).
+  - Capa v2 en `LastFmClient` con caché aislada `lastfm:v2:*`, `Http::pool()`, detección de errores HTTP 200 (`LastFmApiException`), telemetría por instancia y singleton corregido en `LastFmServiceProvider`.
+  - Modelos `LastFm*` corregidos (relaciones, FKs explícitas, `synced` boolean cast, `byArtistName` scope, `last_fm_chart_id` fillable).
+  - Quality gates en verde (`0` errores): `php artisan test` (**84 tests passed, 615 assertions** — 42 existentes intactos + 42 nuevos v2), `vendor/bin/pint --dirty --test`.
+- **Pendientes manuales (requieren aprobación del usuario):**
+  1. Revisar `php artisan migrate --pretend` y verificar que no haya duplicados previos en `last_fm_albums` / `last_fm_tracks` antes de aplicar `php artisan migrate` en local.
+  2. Probar `php artisan lastfm:sync-weekly-v2` contra la API real / BD local (o agregar test de paridad v1 vs v2 en BD antes de hacer commit).
