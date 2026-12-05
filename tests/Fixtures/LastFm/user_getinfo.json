@@ -1,0 +1,40 @@
+{
+    "user": {
+        "name": "testuser",
+        "realname": "Test Listener",
+        "url": "https://www.last.fm/user/testuser",
+        "image": [
+            {
+                "size": "small",
+                "#text": "https://lastfm.freetls.fastly.net/i/u/34s/avatar.png"
+            },
+            {
+                "size": "medium",
+                "#text": "https://lastfm.freetls.fastly.net/i/u/64s/avatar.png"
+            },
+            {
+                "size": "large",
+                "#text": "https://lastfm.freetls.fastly.net/i/u/174s/avatar.png"
+            },
+            {
+                "size": "extralarge",
+                "#text": "https://lastfm.freetls.fastly.net/i/u/300x300/avatar.png"
+            }
+        ],
+        "country": "Colombia",
+        "age": "0",
+        "gender": "n",
+        "subscriber": "0",
+        "playcount": "45210",
+        "artist_count": "1240",
+        "track_count": "8930",
+        "album_count": "2310",
+        "playlists": "0",
+        "bootstrap": "0",
+        "registered": {
+            "unixtime": "1704067200",
+            "#text": 1704067200
+        },
+        "type": "user"
+    }
+}

@@ -1,0 +1,10 @@
+{
+    "weeklytrackchart": {
+        "track": [],
+        "@attr": {
+            "from": "1704672000",
+            "user": "testuser",
+            "to": "1705276800"
+        }
+    }
+}

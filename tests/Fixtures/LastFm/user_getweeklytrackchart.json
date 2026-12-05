@@ -1,0 +1,92 @@
+{
+    "weeklytrackchart": {
+        "track": [
+            {
+                "artist": {
+                    "mbid": "a74b1b7f-71a5-4011-9441-d0b5e4122711",
+                    "#text": "Radiohead"
+                },
+                "image": [
+                    {
+                        "size": "small",
+                        "#text": "https://lastfm.freetls.fastly.net/i/u/34s/creep.png"
+                    },
+                    {
+                        "size": "medium",
+                        "#text": "https://lastfm.freetls.fastly.net/i/u/64s/creep.png"
+                    },
+                    {
+                        "size": "large",
+                        "#text": "https://lastfm.freetls.fastly.net/i/u/174s/creep.png"
+                    }
+                ],
+                "mbid": "d11fcceb-dfc5-4d19-b45d-f4e8f6d3eaa6",
+                "url": "https://www.last.fm/music/Radiohead/_/Creep",
+                "name": "Creep",
+                "@attr": {
+                    "rank": "1"
+                },
+                "playcount": "14"
+            },
+            {
+                "artist": {
+                    "mbid": "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11",
+                    "#text": "Portishead"
+                },
+                "image": [
+                    {
+                        "size": "small",
+                        "#text": "https://lastfm.freetls.fastly.net/i/u/34s/glory-box.png"
+                    },
+                    {
+                        "size": "medium",
+                        "#text": "https://lastfm.freetls.fastly.net/i/u/64s/glory-box.png"
+                    },
+                    {
+                        "size": "large",
+                        "#text": "https://lastfm.freetls.fastly.net/i/u/174s/glory-box.png"
+                    }
+                ],
+                "mbid": "b908f90f-4f51-4e7b-8a0f-6e7b8f0a21c1",
+                "url": "https://www.last.fm/music/Portishead/_/Glory+Box",
+                "name": "Glory Box",
+                "@attr": {
+                    "rank": "2"
+                },
+                "playcount": "9"
+            },
+            {
+                "artist": {
+                    "mbid": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb",
+                    "#text": "Björk"
+                },
+                "image": [
+                    {
+                        "size": "small",
+                        "#text": "https://lastfm.freetls.fastly.net/i/u/34s/hyperballad.png"
+                    },
+                    {
+                        "size": "medium",
+                        "#text": "https://lastfm.freetls.fastly.net/i/u/64s/hyperballad.png"
+                    },
+                    {
+                        "size": "large",
+                        "#text": "https://lastfm.freetls.fastly.net/i/u/174s/hyperballad.png"
+                    }
+                ],
+                "mbid": "4b6d8f29-8a3b-4c2d-9f4e-5a6b7c8d9e0f",
+                "url": "https://www.last.fm/music/Bj%C3%B6rk/_/Hyperballad",
+                "name": "Hyperballad",
+                "@attr": {
+                    "rank": "3"
+                },
+                "playcount": "5"
+            }
+        ],
+        "@attr": {
+            "from": "1704067200",
+            "user": "testuser",
+            "to": "1704672000"
+        }
+    }
+}

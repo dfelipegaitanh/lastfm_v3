@@ -5,7 +5,7 @@
 
 ## 1. Stack Real del Proyecto
 
-- **Backend:** Laravel `13.45` (`^13.0`), PHP `^8.3` (local `8.4`), Inertia Laravel `3.8` (`^3.0`), Laravel Wayfinder `0.1.23` (`^0.1.14`), Laravel Boost `2.11.1` (`^2.10` en `require-dev`), Pest `4.7.8` (`^4.4`), Laravel Pint `1.32.3` (`^1.27`), Rector `2.9.2` (`^2.4`).
+- **Backend:** Laravel `13.45` (`^13.0`), PHP `^8.3` (local `8.4`), Inertia Laravel `3.8` (`^3.0`), Laravel Wayfinder `0.1.23` (`^0.1.14`), Laravel Boost `2.11.1` (`^2.10` en `require-dev`), Pest `4.7.8` (`^4.4`), `pestphp/pest-plugin-browser` `4.3.1` (`^4.3`) + Playwright `1.65.2` (Chromium), Laravel Pint `1.32.3` (`^1.27`), Rector `2.9.2` (`^2.4`).
 - **Frontend:** React `19.3.1`, `@inertiajs/react` / `@inertiajs/vite` `3.11.0`, TypeScript `6.0.3`, Tailwind CSS `4.3.5`, Vite `8.4.1` (`rolldown 1.3.4`), Radix UI / shadcn/ui, Lucide Icons, ESLint `9.39.5` + Prettier `3.10.2`.
 
 ## 2. Configuración (`.env` → `config/services.php` → código)
@@ -24,7 +24,7 @@
 
 | Tabla | Modelo (`App\Models\*`) | Columnas clave | Índices / Restricciones |
 | :--- | :--- | :--- | :--- |
-| `last_fm_charts` | `LastFmChart` (`#[WithoutTimestamps]`) | `id`, `from` (VARCHAR, cast `datetime`), `to` (VARCHAR, cast `datetime`), `user`, `synced` (bool), `play_count_limit` (int) | **UNIQUE `lfm_charts_user_from_limit_unique` (`user`, `from`, `play_count_limit`)** |
+| `last_fm_charts` | `LastFmChart` (`#[WithoutTimestamps]`) | `id`, `from` (VARCHAR, cast `datetime`), `to` (VARCHAR, cast `datetime`), `user`, `synced` (bool en BD; sin cast en modelo), `play_count_limit` (int) | **UNIQUE `lfm_charts_user_from_limit_unique` (`user`, `from`, `play_count_limit`)** |
 | `last_fm_artists` | `LastFmArtist` | `id`, `name`, `mbid` (nullable), timestamps | UNIQUE `lfm_artists_name_unique` (`name`) |
 | `last_fm_albums` | `LastFmAlbum` | `id`, `last_fm_artist_id`, `name`, `mbid` (nullable), timestamps | INDEX `lfm_albums_artist_name_index` (`last_fm_artist_id`, `name`) |
 | `last_fm_tracks` | `LastFmTrack` | `id`, `last_fm_artist_id`, `last_fm_album_id`, `name`, `mbid` (nullable), timestamps | INDEX `lfm_tracks_artist_album_name_index` (`last_fm_artist_id`, `last_fm_album_id`, `name`) |
@@ -46,7 +46,7 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
 1. **Resolución y telemetría:** toma `{user}` o `LastFm::getDefaultUser()`, y `--limit` o `config('services.lastfm.top_songs')`. Si `services.lastfm.show_logs` es `true`, engancha `DB::listen` en `activateQueryLog()`.
 2. **Descubrimiento de semanas:** pide `LastFm::getUserInfo($user)` (para `registered.unixtime`) y `LastFm::getWeeklyChartList($user)` (sin caché), filtra `$chart['to'] >= $registered` y carga `LastFmChart::existingCharts($user, $limit)`.
 3. **Lectura externa (`FetchWeeklyTracksAction::run($user, $limit, $lastFmChart)`):**
-   - Llama `LastFm::getWeeklyTrackList($user, $from, $to)`, corta con `take($limit)` si `$limit > 0`, y para cada track pide `LastFm::getTrackInfo($artist, $trackName)` para extraer `album.title`, `album.mbid` y `toptags.tag`.
+   - Llama `LastFm::getWeeklyTrackList($user, $from, $to)`, filtra con `($track['@attr']['rank'] ?? 0) <= $limit`, y para cada track pide `LastFm::getTrackInfo($artist, $trackName)` para extraer `album.title`, `album.mbid` y `toptags.tag`.
    - Devuelve una `Collection` de arrays con claves: `artist`, `artist_mbid`, `track`, `track_mbid`, `playcount`, `rank`, `album`, `album_mbid`, `tags`.
    - Si lanza `Exception`, el comando registra con `Log::error` y continúa con la siguiente semana sin abortar el lote.
 4. **Persistencia idempotente (`PersistWeeklyChartAction::run($lastFmChart, $weeklyTrackList)`):**
@@ -73,7 +73,7 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
 
 - **Reset (`database/seeders/ResetLastFm.php`):** llamado por `DatabaseSeeder`. Hace `TRUNCATE` de las 7 tablas `last_fm_*` dentro de `Schema::withoutForeignKeyConstraints()`. No toca `users` ni la caché. Debe actualizarse si una migración agrega o elimina una tabla del dominio.
 - **Rutas (`routes/web.php`):** solo existe `GET /` (`name('home')`) devolviendo `Inertia::render('welcome')` (directorio estático actual funcional, sin props de backend).
-- **Tests:** `phpunit.xml` corre con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Hoy solo existen `ExampleTest.php` (Unit y Feature).
+- **Tests:** `phpunit.xml` corre `Unit`, `Feature` y `Browser` (`tests/Browser`) con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Suite Pest activa: `42` tests (`336` assertions) cubriendo `HomePageTest` (HTTP/Blade/assets de `/`), `HomePageBrowserTest` (Chromium real sobre `/`: tabla accesible, LCP, `ColorSchemeToggle`, `HoverCard` + Embla Carousel, responsive), `LastFmClientTest`, `FetchWeeklyTracksActionTest`, `PersistWeeklyChartActionTest`, `LastFmChartModelTest` (+ `ResetLastFm`) y `LastFmSyncWeeklyCommandTest`, con 9 fixtures compartidos en `tests/Fixtures/LastFm/` y `tests/Support/LastFmTestHelper.php`. *(Nota: la suite `Browser` consume `public/build/`, ejecutar `npm run build` tras cambios en `resources/`).*
 
 ## 7. Comandos Prohibidos sin Aprobación Explícita del Usuario
 
