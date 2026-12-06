@@ -31,3 +31,4 @@
 ## Referencias externas (no duplicar aquí)
 - API de Last.fm: `lastfm_api_reference.md` (raíz del repo)
 - Reglas de orquestación: `AGENTS.md` (raíz del repo)
+- Workflow reutilizable de documentación PHP: `.agents/workflows/doc-php-reference.py` (`run_workflow`)
