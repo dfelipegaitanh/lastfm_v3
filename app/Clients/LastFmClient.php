@@ -11,7 +11,6 @@ use App\Data\LastFm\LastFmUserProfileData;
 use App\Data\LastFm\TrackMetadataData;
 use App\Data\LastFm\WeeklyTrackEntryData;
 use App\Exceptions\LastFmApiException;
-use Exception;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Pool;
@@ -35,8 +34,6 @@ use function is_string;
 use function json_encode;
 use function ksort;
 use function max;
-use function md5;
-use function serialize;
 use function sprintf;
 
 final class LastFmClient
@@ -46,8 +43,6 @@ final class LastFmClient
     private ?string $apiKey;
 
     private string $baseUrl;
-
-    private static array $callLog = [];
 
     private ?string $defaultUser;
 
@@ -69,21 +64,6 @@ final class LastFmClient
             : 'http://ws.audioscrobbler.com/2.0/';
         $this->apiKey = is_string($key) ? $key : null;
         $this->defaultUser = is_string($user) ? $user : null;
-    }
-
-    public static function getCallCount(): int
-    {
-        return count(self::$callLog);
-    }
-
-    public static function getCallLog(): Collection
-    {
-        return Collection::make(self::$callLog);
-    }
-
-    public static function resetCallLog(): void
-    {
-        self::$callLog = [];
     }
 
     /**
@@ -264,32 +244,9 @@ final class LastFmClient
             ->values();
     }
 
-    public function getAlbumInfo(string $artist, string $album): Collection
-    {
-        return $this->resolve(
-            'album.getinfo',
-            ['artist' => $artist, 'album' => $album],
-            'album'
-        );
-    }
-
     public function getDefaultUser(): ?string
     {
         return $this->defaultUser;
-    }
-
-    public function getTrackInfo(string $artist, string $track): Collection
-    {
-        return $this->resolve(
-            'track.getinfo',
-            ['artist' => $artist, 'track' => $track],
-            'track'
-        );
-    }
-
-    public function getUserInfo(string $user): Collection
-    {
-        return $this->resolve('user.getinfo', ['user' => $user], 'user');
     }
 
     public function getV2CacheHitCount(): int
@@ -310,59 +267,10 @@ final class LastFmClient
         return Collection::make($this->v2CallLog);
     }
 
-    public function getWeeklyChartList(string $user): Collection
-    {
-        return $this->resolve(method: 'user.getweeklychartlist', params: ['user' => $user], dataKey: 'weeklychartlist.chart', cache: false);
-    }
-
-    public function getWeeklyTrackList(string $user, int $from, int $to): Collection
-    {
-        return $this->resolve(
-            'user.getweeklytrackchart',
-            ['user' => $user, 'from' => $from, 'to' => $to],
-            'weeklytrackchart.track'
-        );
-    }
-
     public function resetV2Telemetry(): void
     {
         $this->v2CallLog = [];
         $this->v2CacheHits = 0;
-    }
-
-    private function client(): PendingRequest
-    {
-        return Http::baseUrl($this->baseUrl)
-            ->connectTimeout(5)
-            ->timeout(8)
-            ->retry(2, 200)
-            ->withQueryParameters([
-                'api_key' => $this->apiKey,
-                'format' => 'json',
-            ]);
-    }
-
-    /**
-     * @throws Exception
-     */
-    private function getRequest(string $method, array $params, ?string $dataKey): array
-    {
-        self::$callLog[] = [
-            'method' => $method,
-            'params' => $params,
-        ];
-
-        $response = $this->client()->get('', array_merge([
-            'method' => $method,
-        ], $params));
-
-        if (! $response->successful()) {
-            throw new Exception('Error al obtener datos de Last.fm Method: '.$method.' Params: '.json_encode($params).' Response: '.$response->body());
-        }
-
-        $data = $dataKey ? $response->json($dataKey) : $response->json();
-
-        return is_array($data) ? $data : [];
     }
 
     /**
@@ -455,19 +363,6 @@ final class LastFmClient
         }
 
         return $this->apiKey;
-    }
-
-    private function resolve(string $method, array $params, ?string $dataKey, ?string $customKey = null, bool $cache = true): Collection
-    {
-        $cacheKey = $customKey ?? 'lfm.'.md5($method.serialize($params));
-
-        if ($cache === false) {
-            Cache::forget($cacheKey);
-        }
-
-        return Collection::make(Cache::rememberForever($cacheKey, function () use ($method, $params, $dataKey): array {
-            return $this->getRequest($method, $params, $dataKey);
-        }));
     }
 
     /**

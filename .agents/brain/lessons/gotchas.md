@@ -2,14 +2,12 @@
 
 > **Límite de salud:** mantener < 120 líneas. Si un gotcha se corrige de raíz en el código, bórralo o archívalo en 1 línea.
 
-## Trampas activas de Backend (`87f2086e`)
+## Trampas activas de Backend (`refactor/remove-lastfm-v1`)
 
-1. **Mapas estáticos en `PersistWeeklyChartAction` sobreviven entre tests:** `$albumIdMap`, `$artistIdMap`, `$tagIdMap`, `$trackIdMap` y `$trackTagsSyncedMap` son `private static`. Tras `RefreshDatabase`, aislar datos o añadir reset explícito al refactorizar.
-2. **`LastFmClient::$callLog` es estático:** llamar `LastFmClient::resetCallLog()` en `beforeEach()`.
-3. **`from` y `to` en `last_fm_charts` son `VARCHAR`:** comparar siempre con `$chart->from->timestamp`, nunca strings crudos.
-4. **Mezclar `play_count_limit`:** toda consulta sobre `last_fm_charts` DEBE filtrar por `user` + `play_count_limit`.
-5. **`cache:clear` es destructivo para la API:** `LastFmClient` usa `rememberForever` sobre `file`. Nunca limpiar caché sin aprobación explícita.
-6. **Cero llamadas HTTP reales en tests:** usar siempre `Http::fake()` + `Http::preventStrayRequests()`. Para inspeccionar `api_key`/`format` inyectados por `withQueryParameters()`, usar `LastFmTestHelper::queryParams($request)` (no `$request['key']`); para pruebas de error HTTP 500 usar `Sleep::fake()` porque `retry(2, 200)` lanza `RequestException` tras 2 intentos.
+1. **`from` y `to` en `last_fm_charts` son `VARCHAR`:** comparar siempre con `$chart->from->timestamp`, nunca strings crudos.
+2. **Mezclar `play_count_limit`:** toda consulta sobre `last_fm_charts` DEBE filtrar por `user` + `play_count_limit`.
+3. **`cache:clear` es destructivo para la API:** `LastFmClient` usa `rememberForever` sobre `file`. Nunca limpiar caché sin aprobación explícita.
+4. **Cero llamadas HTTP reales en tests:** usar siempre `Http::fake()` + `Http::preventStrayRequests()`. Para inspeccionar `api_key`/`format` inyectados por `withQueryParameters()`, usar `LastFmTestHelper::queryParams($request)` (no `$request['key']`); para pruebas de error HTTP 500 usar `Sleep::fake()` porque `retry(2, 200)` reintenta 2 veces.
 
 ## Trampas activas de Frontend y Tooling
 
@@ -23,9 +21,7 @@
 
 ## Deuda técnica conocida (NO corregir sin pedido explícito)
 
-- **Backend Legacy v1 (`LastFmClient` métodos v1):** `retry(2, 200)` usa `$throw = true` dejando muerto `if (! $response->successful())` en `getRequest()`; `cache: false` en `resolve()` sigue escribiendo en caché tras `Cache::forget()`. *(Resuelto en capa v2 aislada; constructor ya acepta `?string $apiKey` y `LastFmServiceProvider` ya registra `App\Clients\LastFmClient`.)*
-- **Backend Legacy v1 (`PersistWeeklyChartAction`):** mapas estáticos sin método de reset; `firstOrCreate` de álbumes/tracks incluye `mbid` en `WHERE`; importa `use DB;` global. *(Superado en v2 por `WeeklyChartCatalogWriter`.)*
-- **Backend Legacy v1 (`LastFmSyncWeekly` & `FetchWeeklyTracksAction`):** arrays crudos, exit code `0` sin usuario, comparación string de `$chart['to'] >= $registered` y listeners acumulativos en `DB::listen`. *(Superado en v2 por `SyncWeeklyChartsV2`.)*
 - **Migración `2026_12_04_000001_upgrade_last_fm_catalog_indexes.php`:** antes de aplicarla en BD local con datos previos, revisar `migrate --pretend` y confirmar que no existan filas duplicadas por `(last_fm_artist_id, name)` en `last_fm_albums` ni por `(last_fm_artist_id, last_fm_album_id, name)` en `last_fm_tracks`.
+- **Fixture sin uso actual:** `tests/Fixtures/LastFm/album_getinfo.json` quedó sin consumidor tras retirar `getAlbumInfo()` de `LastFmClient` (inofensivo si se agrega soporte v2 o podable si no).
 - **Backend (Pint / Composer):** `vendor/bin/pint --test` global falla en 2 archivos base preexistentes (`bootstrap/app.php`, `app/Http/Middleware/HandleInertiaRequests.php`); `nunomaduro/pao` está abandonado (reemplazo: `laravel/pao`).
 - **Frontend:** `resources/js/pages/welcome.tsx` es el directorio estático actual (funcional y con TS/ESLint en verde; no reescribir sin pedido explícito). Bug menor detectado en browser real: `<Head title="Artistas Destacados - LastFM v3" />` (`welcome.tsx:408`) + `app.tsx:10` duplican el sufijo en `document.title` (`"Artistas Destacados - LastFM v3 - LastFM v3"`).

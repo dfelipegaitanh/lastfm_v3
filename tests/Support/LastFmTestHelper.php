@@ -7,11 +7,8 @@ namespace Tests\Support;
 use const JSON_THROW_ON_ERROR;
 use const PHP_URL_QUERY;
 
-use App\Actions\LastFm\PersistWeeklyChartAction;
 use App\Clients\LastFmClient;
-use App\Facades\LastFm;
 use Illuminate\Http\Client\Request;
-use ReflectionClass;
 use RuntimeException;
 
 use function file_get_contents;
@@ -39,7 +36,6 @@ final class LastFmTestHelper
         }
 
         app()->forgetInstance(LastFmClient::class);
-        LastFm::clearResolvedInstance(LastFmClient::class);
     }
 
     /**
@@ -75,20 +71,8 @@ final class LastFmTestHelper
         return $params;
     }
 
-    public static function resetPersistState(): void
-    {
-        $reflection = new ReflectionClass(PersistWeeklyChartAction::class);
-
-        foreach (['albumIdMap', 'artistIdMap', 'tagIdMap', 'trackIdMap', 'trackTagsSyncedMap'] as $property) {
-            $reflection->setStaticPropertyValue($property, []);
-        }
-    }
-
     public static function resetStaticState(): void
     {
-        LastFmClient::resetCallLog();
-        self::resetPersistState();
         app()->forgetInstance(LastFmClient::class);
-        LastFm::clearResolvedInstance(LastFmClient::class);
     }
 }

@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Actions\LastFm\PersistWeeklyChartAction;
 use App\Models\LastFmAlbum;
 use App\Models\LastFmArtist;
 use App\Models\LastFmChart;
@@ -13,7 +12,6 @@ use App\Models\User;
 use Database\Seeders\ResetLastFm;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\LastFmTestHelper;
 
@@ -72,21 +70,31 @@ it('truncates all 7 last_fm tables while preserving users when running ResetLast
     $user = User::factory()->create();
     $chart = LastFmChart::forChart('1704067200', '1704672000', 20, 'testuser');
 
-    PersistWeeklyChartAction::run($chart, Collection::make([
-        [
-            'artist' => 'Radiohead',
-            'artist_mbid' => 'a74b1b7f-71a5-4011-9441-d0b5e4122711',
-            'track' => 'Creep',
-            'track_mbid' => 'd11fcceb-dfc5-4d19-b45d-f4e8f6d3eaa6',
-            'playcount' => 14,
-            'rank' => 1,
-            'album' => 'Pablo Honey',
-            'album_mbid' => '6f7d2f0e-4a7e-3c3e-8d9f-1a2b3c4d5e6f',
-            'tags' => [
-                ['name' => 'alternative rock'],
-            ],
-        ],
-    ]));
+    $artist = LastFmArtist::query()->create([
+        'name' => 'Radiohead',
+        'mbid' => 'a74b1b7f-71a5-4011-9441-d0b5e4122711',
+    ]);
+    $album = LastFmAlbum::query()->create([
+        'last_fm_artist_id' => $artist->id,
+        'name' => 'Pablo Honey',
+        'mbid' => '6f7d2f0e-4a7e-3c3e-8d9f-1a2b3c4d5e6f',
+    ]);
+    $track = LastFmTrack::query()->create([
+        'last_fm_artist_id' => $artist->id,
+        'last_fm_album_id' => $album->id,
+        'name' => 'Creep',
+        'mbid' => 'd11fcceb-dfc5-4d19-b45d-f4e8f6d3eaa6',
+    ]);
+    $tag = LastFmTag::query()->create([
+        'name' => 'alternative rock',
+    ]);
+    $track->tags()->attach($tag->id);
+    LastFmTrackPlaycounts::query()->create([
+        'last_fm_chart_id' => $chart->id,
+        'last_fm_track_id' => $track->id,
+        'playcount' => 14,
+        'rank' => 1,
+    ]);
 
     expect(LastFmChart::query()->count())->toBe(1)
         ->and(LastFmArtist::query()->count())->toBe(1)
