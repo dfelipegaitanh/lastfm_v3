@@ -38,20 +38,20 @@ use function sprintf;
 
 final class LastFmClient
 {
-    public const string V2_CACHE_PREFIX = 'lastfm:v2:';
+    public const string CACHE_PREFIX = 'lastfm:';
 
     private ?string $apiKey;
 
     private string $baseUrl;
 
-    private ?string $defaultUser;
-
-    private int $v2CacheHits = 0;
+    private int $cacheHits = 0;
 
     /**
      * @var array<int, array{method: string, params: array<string, mixed>}>
      */
-    private array $v2CallLog = [];
+    private array $callLog = [];
+
+    private ?string $defaultUser;
 
     public function __construct()
     {
@@ -69,16 +69,16 @@ final class LastFmClient
     /**
      * @param  array<string, mixed>  $params
      */
-    public static function v2CacheKey(string $method, array $params): string
+    public static function cacheKey(string $method, array $params): string
     {
         ksort($params);
 
-        return self::V2_CACHE_PREFIX.$method.':'.hash('sha256', json_encode($params, JSON_THROW_ON_ERROR));
+        return self::CACHE_PREFIX.$method.':'.hash('sha256', json_encode($params, JSON_THROW_ON_ERROR));
     }
 
     public function fetchTrackMetadata(string $artist, string $track): TrackMetadataData
     {
-        $data = $this->resolveV2(
+        $data = $this->resolve(
             method: 'track.getinfo',
             params: ['artist' => $artist, 'track' => $track],
             dataKey: 'track',
@@ -107,11 +107,11 @@ final class LastFmClient
                 'artist' => $pair['artist'],
                 'track' => $pair['track'],
             ];
-            $cacheKey = self::v2CacheKey('track.getinfo', $params);
+            $cacheKey = self::cacheKey('track.getinfo', $params);
             $cached = Cache::get($cacheKey);
 
             if (is_array($cached)) {
-                $this->v2CacheHits++;
+                $this->cacheHits++;
                 $results[$key] = TrackMetadataData::fromApi($cached);
 
                 continue;
@@ -134,7 +134,7 @@ final class LastFmClient
             foreach (array_chunk($missesByCacheKey, $chunkSize, true) as $chunk) {
                 $responses = Http::pool(function (Pool $pool) use ($chunk, $apiKey): void {
                     foreach ($chunk as $cacheKey => $item) {
-                        $this->v2CallLog[] = [
+                        $this->callLog[] = [
                             'method' => 'track.getinfo',
                             'params' => $this->sanitizeParams($item['params']),
                         ];
@@ -174,7 +174,7 @@ final class LastFmClient
                         );
                     }
 
-                    $data = $this->parseV2Response($response, 'track.getinfo', $item['params'], 'track');
+                    $data = $this->parseResponse($response, 'track.getinfo', $item['params'], 'track');
                     Cache::forever($cacheKey, $data);
 
                     $metadata = TrackMetadataData::fromApi($data);
@@ -199,7 +199,7 @@ final class LastFmClient
 
     public function fetchUserProfile(string $user): LastFmUserProfileData
     {
-        $data = $this->resolveV2(
+        $data = $this->resolve(
             method: 'user.getinfo',
             params: ['user' => $user],
             dataKey: 'user',
@@ -214,7 +214,7 @@ final class LastFmClient
      */
     public function fetchWeeklyChartWindows(string $user): Collection
     {
-        $data = $this->resolveV2(
+        $data = $this->resolve(
             method: 'user.getweeklychartlist',
             params: ['user' => $user],
             dataKey: 'weeklychartlist.chart',
@@ -231,7 +231,7 @@ final class LastFmClient
      */
     public function fetchWeeklyTrackEntries(string $user, int $from, int $to, int $limit): Collection
     {
-        $data = $this->resolveV2(
+        $data = $this->resolve(
             method: 'user.getweeklytrackchart',
             params: ['user' => $user, 'from' => $from, 'to' => $to],
             dataKey: 'weeklytrackchart.track',
@@ -244,33 +244,45 @@ final class LastFmClient
             ->values();
     }
 
-    public function getDefaultUser(): ?string
+    public function getCacheHitCount(): int
     {
-        return $this->defaultUser;
+        return $this->cacheHits;
     }
 
-    public function getV2CacheHitCount(): int
+    public function getCallCount(): int
     {
-        return $this->v2CacheHits;
-    }
-
-    public function getV2CallCount(): int
-    {
-        return count($this->v2CallLog);
+        return count($this->callLog);
     }
 
     /**
      * @return Collection<int, array{method: string, params: array<string, mixed>}>
      */
-    public function getV2CallLog(): Collection
+    public function getCallLog(): Collection
     {
-        return Collection::make($this->v2CallLog);
+        return Collection::make($this->callLog);
     }
 
-    public function resetV2Telemetry(): void
+    public function getDefaultUser(): ?string
     {
-        $this->v2CallLog = [];
-        $this->v2CacheHits = 0;
+        return $this->defaultUser;
+    }
+
+    public function resetTelemetry(): void
+    {
+        $this->callLog = [];
+        $this->cacheHits = 0;
+    }
+
+    private function client(string $apiKey): PendingRequest
+    {
+        return Http::baseUrl($this->baseUrl)
+            ->connectTimeout(5)
+            ->timeout(8)
+            ->retry(2, 200, throw: false)
+            ->withQueryParameters([
+                'api_key' => $apiKey,
+                'format' => 'json',
+            ]);
     }
 
     /**
@@ -298,7 +310,7 @@ final class LastFmClient
      * @param  array<string, mixed>  $params
      * @return array<mixed>
      */
-    private function parseV2Response(Response $response, string $method, array $params, ?string $dataKey): array
+    private function parseResponse(Response $response, string $method, array $params, ?string $dataKey): array
     {
         $safeParams = $this->sanitizeParams($params);
         $payload = $response->json();
@@ -351,6 +363,36 @@ final class LastFmClient
 
     /**
      * @param  array<string, mixed>  $params
+     * @return array<mixed>
+     */
+    private function request(string $method, array $params, ?string $dataKey): array
+    {
+        $apiKey = $this->requireApiKey($method, $params);
+        $safeParams = $this->sanitizeParams($params);
+
+        $this->callLog[] = [
+            'method' => $method,
+            'params' => $safeParams,
+        ];
+
+        try {
+            $response = $this->client($apiKey)->get('', array_merge([
+                'method' => $method,
+            ], $safeParams));
+        } catch (ConnectionException $connectionException) {
+            throw new LastFmApiException(
+                message: sprintf('Last.fm connection error on %s: %s', $method, $connectionException->getMessage()),
+                method: $method,
+                params: $safeParams,
+                previous: $connectionException,
+            );
+        }
+
+        return $this->parseResponse($response, $method, $safeParams, $dataKey);
+    }
+
+    /**
+     * @param  array<string, mixed>  $params
      */
     private function requireApiKey(string $method, array $params): string
     {
@@ -369,22 +411,22 @@ final class LastFmClient
      * @param  array<string, mixed>  $params
      * @return array<mixed>
      */
-    private function resolveV2(string $method, array $params, ?string $dataKey, bool $cache = true): array
+    private function resolve(string $method, array $params, ?string $dataKey, bool $cache = true): array
     {
         if ($cache === false) {
-            return $this->v2Request($method, $params, $dataKey);
+            return $this->request($method, $params, $dataKey);
         }
 
-        $cacheKey = self::v2CacheKey($method, $params);
+        $cacheKey = self::cacheKey($method, $params);
         $cached = Cache::get($cacheKey);
 
         if (is_array($cached)) {
-            $this->v2CacheHits++;
+            $this->cacheHits++;
 
             return $cached;
         }
 
-        $data = $this->v2Request($method, $params, $dataKey);
+        $data = $this->request($method, $params, $dataKey);
         Cache::forever($cacheKey, $data);
 
         return $data;
@@ -399,47 +441,5 @@ final class LastFmClient
         unset($params['api_key']);
 
         return $params;
-    }
-
-    private function v2Client(string $apiKey): PendingRequest
-    {
-        return Http::baseUrl($this->baseUrl)
-            ->connectTimeout(5)
-            ->timeout(8)
-            ->retry(2, 200, throw: false)
-            ->withQueryParameters([
-                'api_key' => $apiKey,
-                'format' => 'json',
-            ]);
-    }
-
-    /**
-     * @param  array<string, mixed>  $params
-     * @return array<mixed>
-     */
-    private function v2Request(string $method, array $params, ?string $dataKey): array
-    {
-        $apiKey = $this->requireApiKey($method, $params);
-        $safeParams = $this->sanitizeParams($params);
-
-        $this->v2CallLog[] = [
-            'method' => $method,
-            'params' => $safeParams,
-        ];
-
-        try {
-            $response = $this->v2Client($apiKey)->get('', array_merge([
-                'method' => $method,
-            ], $safeParams));
-        } catch (ConnectionException $connectionException) {
-            throw new LastFmApiException(
-                message: sprintf('Last.fm connection error on %s: %s', $method, $connectionException->getMessage()),
-                method: $method,
-                params: $safeParams,
-                previous: $connectionException,
-            );
-        }
-
-        return $this->parseV2Response($response, $method, $safeParams, $dataKey);
     }
 }

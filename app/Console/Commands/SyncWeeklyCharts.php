@@ -20,13 +20,12 @@ use function is_string;
 use function mb_trim;
 use function sprintf;
 
-#[Signature('lastfm:sync-weekly-v2 {user?} {--limit=}')]
-#[Description('Sync weekly charts from Last.fm using v2 bulk pipeline')]
-final class SyncWeeklyChartsV2 extends Command
+#[Signature('lastfm:sync-weekly {user?} {--limit=}')]
+#[Description('Sync weekly charts from Last.fm')]
+final class SyncWeeklyCharts extends Command
 {
     public function handle(SyncUserWeeklyChartsAction $syncAction, LastFmClient $client): int
     {
-
         $user = $this->getUser($client);
 
         if (! is_string($user) || mb_trim($user) === '') {
@@ -83,7 +82,6 @@ final class SyncWeeklyChartsV2 extends Command
 
     private function getUser(LastFmClient $client): ?string
     {
-
         $userArgument = $this->argument('user');
 
         return is_string($userArgument) && mb_trim($userArgument) !== ''

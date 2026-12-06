@@ -2,7 +2,7 @@
 
 > **Límite de salud:** mantener < 120 líneas. Si un gotcha se corrige de raíz en el código, bórralo o archívalo en 1 línea.
 
-## Trampas activas de Backend (`refactor/remove-lastfm-v1`)
+## Trampas activas de Backend (`dev`)
 
 1. **`from` y `to` en `last_fm_charts` son `VARCHAR`:** comparar siempre con `$chart->from->timestamp`, nunca strings crudos.
 2. **Mezclar `play_count_limit`:** toda consulta sobre `last_fm_charts` DEBE filtrar por `user` + `play_count_limit`.
@@ -22,6 +22,6 @@
 ## Deuda técnica conocida (NO corregir sin pedido explícito)
 
 - **Migración `2026_12_04_000001_upgrade_last_fm_catalog_indexes.php`:** antes de aplicarla en BD local con datos previos, revisar `migrate --pretend` y confirmar que no existan filas duplicadas por `(last_fm_artist_id, name)` en `last_fm_albums` ni por `(last_fm_artist_id, last_fm_album_id, name)` en `last_fm_tracks`.
-- **Fixture sin uso actual:** `tests/Fixtures/LastFm/album_getinfo.json` quedó sin consumidor tras retirar `getAlbumInfo()` de `LastFmClient` (inofensivo si se agrega soporte v2 o podable si no).
+- **Fixture sin uso actual:** `tests/Fixtures/LastFm/album_getinfo.json` quedó sin consumidor tras retirar `getAlbumInfo()` de `LastFmClient` (inofensivo si se agrega soporte o podable si no).
 - **Backend (Pint / Composer):** `vendor/bin/pint --test` global falla en 2 archivos base preexistentes (`bootstrap/app.php`, `app/Http/Middleware/HandleInertiaRequests.php`); `nunomaduro/pao` está abandonado (reemplazo: `laravel/pao`).
 - **Frontend:** `resources/js/pages/welcome.tsx` es el directorio estático actual (funcional y con TS/ESLint en verde; no reescribir sin pedido explícito). Bug menor detectado en browser real: `<Head title="Artistas Destacados - LastFM v3" />` (`welcome.tsx:408`) + `app.tsx:10` duplican el sufijo en `document.title` (`"Artistas Destacados - LastFM v3 - LastFM v3"`).

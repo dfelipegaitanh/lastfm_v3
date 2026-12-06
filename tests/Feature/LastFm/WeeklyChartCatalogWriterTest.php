@@ -180,15 +180,15 @@ it('creates zero duplicate albums or tracks when mbid changes across weeks', fun
         new EnrichedWeeklyTrackData(
             entry: new WeeklyTrackEntryData(
                 artist: 'Radiohead',
-                artistMbid: 'artist-mbid-v1',
+                artistMbid: 'artist-mbid-first',
                 track: 'Creep',
-                trackMbid: 'track-mbid-v1',
+                trackMbid: 'track-mbid-first',
                 playcount: 14,
                 rank: 1,
             ),
             metadata: new TrackMetadataData(
                 album: 'Pablo Honey',
-                albumMbid: 'album-mbid-v1',
+                albumMbid: 'album-mbid-first',
                 tags: ['alternative rock'],
             ),
         ),
@@ -200,9 +200,9 @@ it('creates zero duplicate albums or tracks when mbid changes across weeks', fun
         new EnrichedWeeklyTrackData(
             entry: new WeeklyTrackEntryData(
                 artist: 'Radiohead',
-                artistMbid: 'artist-mbid-v2',
+                artistMbid: 'artist-mbid-second',
                 track: 'Creep',
-                trackMbid: 'track-mbid-v2',
+                trackMbid: 'track-mbid-second',
                 playcount: 8,
                 rank: 1,
             ),

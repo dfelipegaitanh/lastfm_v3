@@ -28,11 +28,8 @@ it('resolves LastFmClient as a singleton from LastFmServiceProvider', function (
         ->and($first)->toBe($second);
 });
 
-it('isolates v2 cache keys under lastfm:v2 prefix from legacy lfm cache keys', function (): void {
-    $legacyKey = 'lfm.track.getinfo.'.md5(serialize(['artist' => 'Radiohead', 'track' => 'Creep']));
-    Cache::forever($legacyKey, ['track' => ['album' => ['title' => 'Legacy Cached Album']]]);
-
-    $v2Key = LastFmClient::v2CacheKey('track.getinfo', [
+it('caches track metadata under lastfm prefix and serves subsequent calls from cache', function (): void {
+    $cacheKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Creep',
     ]);
@@ -50,15 +47,16 @@ it('isolates v2 cache keys under lastfm:v2 prefix from legacy lfm cache keys', f
     expect($first)->toBeInstanceOf(TrackMetadataData::class)
         ->and($first->album)->toBe('Pablo Honey')
         ->and($second->album)->toBe('Pablo Honey')
-        ->and(Cache::has($v2Key))->toBeTrue()
-        ->and($client->getV2CallCount())->toBe(1)
-        ->and($client->getV2CacheHitCount())->toBe(1);
+        ->and(str_starts_with($cacheKey, LastFmClient::CACHE_PREFIX))->toBeTrue()
+        ->and(Cache::has($cacheKey))->toBeTrue()
+        ->and($client->getCallCount())->toBe(1)
+        ->and($client->getCacheHitCount())->toBe(1);
 
     Http::assertSentCount(1);
 });
 
 it('never reads or writes cache for fetchWeeklyChartWindows and supports single-object chart quirk', function (): void {
-    $cacheKey = LastFmClient::v2CacheKey('user.getweeklychartlist', ['user' => 'testuser']);
+    $cacheKey = LastFmClient::cacheKey('user.getweeklychartlist', ['user' => 'testuser']);
     Cache::forever($cacheKey, ['weeklychartlist' => ['chart' => []]]);
 
     Http::fake([
@@ -81,8 +79,8 @@ it('never reads or writes cache for fetchWeeklyChartWindows and supports single-
         ->and($second->first()?->from)->toBe(1704067200)
         ->and($second->first()?->to)->toBe(1704672000)
         ->and(Cache::has($cacheKey))->toBeFalse()
-        ->and($client->getV2CallCount())->toBe(2)
-        ->and($client->getV2CacheHitCount())->toBe(0);
+        ->and($client->getCallCount())->toBe(2)
+        ->and($client->getCacheHitCount())->toBe(0);
 
     Http::assertSentCount(2);
 });
@@ -125,7 +123,7 @@ it('throws LastFmApiException on HTTP 200 Last.fm logical errors without caching
     ]);
 
     $client = new LastFmClient;
-    $cacheKey = LastFmClient::v2CacheKey('user.getinfo', ['user' => 'ghostuser']);
+    $cacheKey = LastFmClient::cacheKey('user.getinfo', ['user' => 'ghostuser']);
 
     try {
         $client->fetchUserProfile('ghostuser');
@@ -154,7 +152,7 @@ it('retries HTTP 500 errors with Sleep::fake and throws LastFmApiException with 
     ]);
 
     $client = new LastFmClient;
-    $cacheKey = LastFmClient::v2CacheKey('track.getinfo', [
+    $cacheKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Creep',
     ]);
@@ -172,7 +170,7 @@ it('retries HTTP 500 errors with Sleep::fake and throws LastFmApiException with 
     Http::assertSentCount(2);
 });
 
-it('does not throw TypeError on construction when api_key is missing and throws LastFmApiException on v2 calls', function (): void {
+it('does not throw TypeError on construction when api_key is missing and throws LastFmApiException on API calls', function (): void {
     LastFmTestHelper::configure(['key' => null]);
 
     Http::fake();
@@ -193,7 +191,7 @@ it('does not throw TypeError on construction when api_key is missing and throws 
 });
 
 it('fetches track metadata batch concurrently for misses while serving cache hits and caching results', function (): void {
-    $cachedKey = LastFmClient::v2CacheKey('track.getinfo', [
+    $cachedKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Creep',
     ]);
@@ -223,22 +221,22 @@ it('fetches track metadata batch concurrently for misses while serving cache hit
         ->and($results["Portishead\0Glory Box"]->album)->toBe(TrackMetadataData::UNKNOWN_ALBUM)
         ->and($results["Björk\0Hyperballad"]->album)->toBe('Post')
         ->and($results["Björk\0Hyperballad"]->tags)->toBe(['electronic'])
-        ->and($client->getV2CacheHitCount())->toBe(1)
-        ->and($client->getV2CallCount())->toBe(2);
+        ->and($client->getCacheHitCount())->toBe(1)
+        ->and($client->getCallCount())->toBe(2);
 
     Http::assertSentCount(2);
 
-    // Second identical batch must be served 100% from v2 cache with 0 extra HTTP calls.
+    // Second identical batch must be served 100% from cache with 0 extra HTTP calls.
     $cachedResults = $client->fetchTrackMetadataBatch($pairs, concurrency: 2);
 
     expect($cachedResults["Björk\0Hyperballad"]->album)->toBe('Post')
-        ->and($client->getV2CacheHitCount())->toBe(4)
-        ->and($client->getV2CallCount())->toBe(2);
+        ->and($client->getCacheHitCount())->toBe(4)
+        ->and($client->getCallCount())->toBe(2);
 
     Http::assertSentCount(2);
 });
 
-it('keeps v2 telemetry strictly instance-scoped with zero cross-instance leakage', function (): void {
+it('keeps telemetry strictly instance-scoped with zero cross-instance leakage', function (): void {
     Http::fake([
         'ws.audioscrobbler.com/2.0/*' => function (Request $request) {
             return match ($request['method']) {
@@ -256,24 +254,24 @@ it('keeps v2 telemetry strictly instance-scoped with zero cross-instance leakage
     $firstClient->fetchTrackMetadata('Radiohead', 'Creep');
     $firstClient->fetchTrackMetadata('Radiohead', 'Creep');
 
-    expect($firstClient->getV2CallCount())->toBe(2)
-        ->and($firstClient->getV2CacheHitCount())->toBe(1)
-        ->and($firstClient->getV2CallLog())->toHaveCount(2)
-        ->and($secondClient->getV2CallCount())->toBe(0)
-        ->and($secondClient->getV2CacheHitCount())->toBe(0)
-        ->and($secondClient->getV2CallLog())->toBeEmpty();
+    expect($firstClient->getCallCount())->toBe(2)
+        ->and($firstClient->getCacheHitCount())->toBe(1)
+        ->and($firstClient->getCallLog())->toHaveCount(2)
+        ->and($secondClient->getCallCount())->toBe(0)
+        ->and($secondClient->getCacheHitCount())->toBe(0)
+        ->and($secondClient->getCallLog())->toBeEmpty();
 
     $secondClient->fetchTrackMetadata('Radiohead', 'Creep');
 
-    expect($secondClient->getV2CallCount())->toBe(0)
-        ->and($secondClient->getV2CacheHitCount())->toBe(1);
+    expect($secondClient->getCallCount())->toBe(0)
+        ->and($secondClient->getCacheHitCount())->toBe(1);
 
-    $firstClient->resetV2Telemetry();
+    $firstClient->resetTelemetry();
 
-    expect($firstClient->getV2CallCount())->toBe(0)
-        ->and($firstClient->getV2CacheHitCount())->toBe(0)
-        ->and($firstClient->getV2CallLog())->toBeEmpty()
-        ->and($secondClient->getV2CacheHitCount())->toBe(1);
+    expect($firstClient->getCallCount())->toBe(0)
+        ->and($firstClient->getCacheHitCount())->toBe(0)
+        ->and($firstClient->getCallLog())->toBeEmpty()
+        ->and($secondClient->getCacheHitCount())->toBe(1);
 });
 
 it('throws LastFmApiException when a batch track.getinfo item returns a logical error without caching it', function (): void {
@@ -288,7 +286,7 @@ it('throws LastFmApiException when a batch track.getinfo item returns a logical 
     ]);
 
     $client = new LastFmClient;
-    $failedCacheKey = LastFmClient::v2CacheKey('track.getinfo', [
+    $failedCacheKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Missing Track',
     ]);
