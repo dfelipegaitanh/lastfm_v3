@@ -14,6 +14,8 @@ Explora la documentación detallada de cada pilar del proyecto:
 2. **[Suite de Tests & Quality Gates](ficha-tecnica/testing-suite.md)** — Desglose completo de los **60 tests (`480` assertions)** en Unit, Feature y Browser (Playwright/Chromium), fixtures JSON, aislamiento HTTP/BD y herramientas de análisis estático.
 3. **[Frontend & Sistema de Diseño](ficha-tecnica/frontend.md)** — Stack React 19 + Inertia v3 + Vite 8 + Tailwind v4 (`light-dark()`), mecanismo anti-FOUC, página `/` (`welcome.tsx`), galería interactiva (`HoverCard` + `Carousel`), 28 primitivos `shadcn/ui`, Wayfinder y reglas estrictas de TS/ESLint.
 
+> **Referencia clase por clase:** consulta [Integración Punta a Punta](reference/integracion.md) (18 fichas detalladas por clase/modelo/DTO), [Arquitectura Técnica del Sync](lastfm-sync-arquitectura-tecnica.md) y [Explicación Funcional](lastfm-sync-explicacion.md).
+
 ---
 
 ## 2. Arquitectura General del Sistema
