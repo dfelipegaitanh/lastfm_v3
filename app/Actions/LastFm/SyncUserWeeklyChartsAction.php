@@ -54,7 +54,6 @@ final class SyncUserWeeklyChartsAction
 
         try {
             $discovered = $this->discoverCharts->execute($user);
-            dd($discovered);
             $registeredAt = $discovered->profile->registeredAt;
             $totalWeeks = $discovered->windows->count();
             $existingCharts = $this->getExistingCharts($user, $limit);
@@ -76,9 +75,12 @@ final class SyncUserWeeklyChartsAction
                 }
 
                 try {
-                    $entries = Collection::make($this->client->getWeeklyTrackList($user, $window->from, $window->to))
-                        ->map(static fn (array $item): WeeklyTrackEntryData => WeeklyTrackEntryData::fromApi($item))
-                        ->filter(static fn (WeeklyTrackEntryData $entry): bool => $entry->rank >= 1 && $entry->rank <= $limit)
+
+                    $weeklyTracks = $this->client->getWeeklyTrackList($user, $window->from, $window->to);
+
+                    $entries = Collection::make($weeklyTracks)
+                        ->map(WeeklyTrackEntryData::fromApi(...))
+                        ->filter(fn (WeeklyTrackEntryData $entry): bool => $this->isWithinTopRank($entry, $limit))
                         ->values();
 
                     if ($entries->isEmpty()) {
@@ -147,7 +149,12 @@ final class SyncUserWeeklyChartsAction
         return LastFmChart::existingCharts($user, $limit);
     }
 
-    private function logError($exception, string $user, int $limit, LastFmChart $chart, ChartWindowData $window)
+    private function isWithinTopRank(WeeklyTrackEntryData $entry, int $limit): bool
+    {
+        return $entry->rank >= 1 && $entry->rank <= $limit;
+    }
+
+    private function logError(Throwable $exception, string $user, int $limit, LastFmChart $chart, ChartWindowData $window): void
     {
         Log::error($exception->getMessage(), [
             'user' => $user,

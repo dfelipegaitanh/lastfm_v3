@@ -70,6 +70,7 @@ final class WeeklyChartCatalogWriter
         $this->trackIdMap = $trackIdMap;
         $this->tagIdMap = $tagIdMap;
         $this->trackTagsSyncedMap = $trackTagsSyncedMap;
+
     }
 
     private function albumKey(int $artistId, string $albumName): string

@@ -509,7 +509,7 @@ final class LastFmClient
             $safeParams = $this->sanitizeParams($params);
             $cacheKey = self::cacheKey($method, $safeParams);
 
-            if ($cache === true) {
+            if ($cache) {
                 $cached = Cache::get($cacheKey);
 
                 if (is_array($cached)) {
@@ -579,7 +579,7 @@ final class LastFmClient
 
                     $data = $this->parseResponse($response, $method, $item['params'], $dataKey);
 
-                    if ($cache === true) {
+                    if ($cache) {
                         Cache::forever($cacheKey, $data);
                     }
 
