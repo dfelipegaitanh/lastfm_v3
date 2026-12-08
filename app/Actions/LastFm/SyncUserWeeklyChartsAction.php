@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Actions\LastFm;
 
 use App\Clients\LastFmClient;
+use App\Data\LastFm\ChartWindowData;
+use App\Data\LastFm\EnrichedWeeklyTrackData;
 use App\Data\LastFm\SyncRunSummaryData;
 use App\Data\LastFm\WeekSyncResultData;
 use App\Data\LastFm\WeekSyncStatus;
@@ -53,20 +55,15 @@ final class SyncUserWeeklyChartsAction
             $discovered = $this->discoverCharts->execute($user);
             $registeredAt = $discovered->profile->registeredAt;
             $totalWeeks = $discovered->windows->count();
-
-            $existingCharts = LastFmChart::existingCharts($user, $limit);
+            $existingCharts = $this->getExistingCharts($user, $limit);
 
             foreach ($discovered->windows as $window) {
+
                 $chart = $existingCharts->get($window->from);
 
                 if ($chart instanceof LastFmChart && $chart->synced) {
                     $skippedCount++;
-
-                    $this->notify($onWeekProcessed, new WeekSyncResultData(
-                        chart: $chart,
-                        status: WeekSyncStatus::AlreadySynced,
-                        tracks: new Collection,
-                    ));
+                    $this->notify($onWeekProcessed, $this->weekSyncResultDataCallback($chart));
 
                     continue;
                 }
@@ -79,6 +76,8 @@ final class SyncUserWeeklyChartsAction
                 try {
                     $entries = $this->client->fetchWeeklyTrackEntries($user, $window->from, $window->to, $limit);
 
+                    dd($entries);
+
                     if ($entries->isEmpty()) {
                         $chart->markAsSynced();
                         $emptyCount++;
@@ -86,7 +85,7 @@ final class SyncUserWeeklyChartsAction
                         $this->notify($onWeekProcessed, new WeekSyncResultData(
                             chart: $chart,
                             status: WeekSyncStatus::Empty,
-                            tracks: new Collection,
+                            tracks: $this->emptyTracks(),
                         ));
 
                         continue;
@@ -102,21 +101,14 @@ final class SyncUserWeeklyChartsAction
                         tracks: $enrichedTracks,
                     ));
                 } catch (Throwable $exception) {
-                    Log::error($exception->getMessage(), [
-                        'user' => $user,
-                        'limit' => $limit,
-                        'chart_id' => $chart->id,
-                        'from' => $window->from,
-                        'to' => $window->to,
-                        'exception' => $exception,
-                    ]);
+                    $this->logError($exception, $user, $limit, $chart, $window);
 
                     $failedCount++;
 
                     $this->notify($onWeekProcessed, new WeekSyncResultData(
                         chart: $chart,
                         status: WeekSyncStatus::Failed,
-                        tracks: new Collection,
+                        tracks: $this->emptyTracks(),
                         errorMessage: $exception->getMessage(),
                     ));
                 }
@@ -140,6 +132,31 @@ final class SyncUserWeeklyChartsAction
     }
 
     /**
+     * @return Collection<int, EnrichedWeeklyTrackData>
+     */
+    private function emptyTracks(): Collection
+    {
+        return new Collection;
+    }
+
+    private function getExistingCharts(string $user, int $limit): Collection
+    {
+        return LastFmChart::existingCharts($user, $limit);
+    }
+
+    private function logError($exception, string $user, int $limit, LastFmChart $chart, ChartWindowData $window)
+    {
+        Log::error($exception->getMessage(), [
+            'user' => $user,
+            'limit' => $limit,
+            'chart_id' => $chart->id,
+            'from' => $window->from,
+            'to' => $window->to,
+            'exception' => $exception,
+        ]);
+    }
+
+    /**
      * @param  ?Closure(WeekSyncResultData): void  $onWeekProcessed
      */
     private function notify(?Closure $onWeekProcessed, WeekSyncResultData $result): void
@@ -147,5 +164,14 @@ final class SyncUserWeeklyChartsAction
         if ($onWeekProcessed instanceof Closure) {
             $onWeekProcessed($result);
         }
+    }
+
+    private function weekSyncResultDataCallback(LastFmChart $chart): WeekSyncResultData
+    {
+        return new WeekSyncResultData(
+            chart: $chart,
+            status: WeekSyncStatus::AlreadySynced,
+            tracks: $this->emptyTracks(),
+        );
     }
 }
