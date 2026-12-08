@@ -34,3 +34,6 @@ worktrees/
 /resources/js/actions
 /resources/js/routes
 /resources/js/wayfinder
+
+# Pest Browser failure screenshots
+/tests/Browser/Screenshots/

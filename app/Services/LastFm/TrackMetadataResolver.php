@@ -74,6 +74,42 @@ final class TrackMetadataResolver
             ->values();
     }
 
+    private function getArtistNames(array $chunk): array
+    {
+        return array_values(array_unique(array_map(
+            static fn (WeeklyTrackEntryData $entry): string => $entry->artist,
+            $chunk,
+        )));
+    }
+
+    private function getTrackNames(array $chunk): array
+    {
+        return array_values(array_unique(array_map(
+            static fn (WeeklyTrackEntryData $entry): string => $entry->track,
+            $chunk,
+        )));
+    }
+
+    private function getTracks(array $artistNames, array $trackNames)
+    {
+        return DB::table('last_fm_tracks')
+            ->join('last_fm_artists', 'last_fm_artists.id', '=', 'last_fm_tracks.last_fm_artist_id')
+            ->leftJoin('last_fm_albums', 'last_fm_albums.id', '=', 'last_fm_tracks.last_fm_album_id')
+            ->leftJoin('last_fm_tag_last_fm_track', 'last_fm_tag_last_fm_track.last_fm_track_id', '=', 'last_fm_tracks.id')
+            ->leftJoin('last_fm_tags', 'last_fm_tags.id', '=', 'last_fm_tag_last_fm_track.last_fm_tag_id')
+            ->whereIn('last_fm_artists.name', $artistNames)
+            ->whereIn('last_fm_tracks.name', $trackNames)
+            ->orderBy('last_fm_tracks.id')
+            ->get([
+                'last_fm_tracks.id as track_id',
+                'last_fm_artists.name as artist_name',
+                'last_fm_tracks.name as track_name',
+                'last_fm_albums.name as album_name',
+                'last_fm_albums.mbid as album_mbid',
+                'last_fm_tags.name as tag_name',
+            ]);
+    }
+
     /**
      * @param  array<string, WeeklyTrackEntryData>  $unresolved
      */
@@ -89,10 +125,12 @@ final class TrackMetadataResolver
             ];
         }
 
-        $fetched = $this->client->fetchTrackMetadataBatch($pairs);
+        $fetched = $this->client->getTrackInfoBatch($pairs);
 
         foreach ($unresolved as $key => $entry) {
-            $this->memoryCache[$key] = $fetched[$key] ?? TrackMetadataData::unknown();
+            $this->memoryCache[$key] = isset($fetched[$key])
+                ? TrackMetadataData::fromApi($fetched[$key])
+                : TrackMetadataData::unknown();
         }
     }
 
@@ -106,31 +144,11 @@ final class TrackMetadataResolver
         $tracksById = [];
 
         foreach (array_chunk($unresolved, self::DB_LOOKUP_CHUNK_SIZE, true) as $chunk) {
-            $artistNames = array_values(array_unique(array_map(
-                static fn (WeeklyTrackEntryData $entry): string => $entry->artist,
-                $chunk,
-            )));
-            $trackNames = array_values(array_unique(array_map(
-                static fn (WeeklyTrackEntryData $entry): string => $entry->track,
-                $chunk,
-            )));
 
-            $rows = DB::table('last_fm_tracks')
-                ->join('last_fm_artists', 'last_fm_artists.id', '=', 'last_fm_tracks.last_fm_artist_id')
-                ->leftJoin('last_fm_albums', 'last_fm_albums.id', '=', 'last_fm_tracks.last_fm_album_id')
-                ->leftJoin('last_fm_tag_last_fm_track', 'last_fm_tag_last_fm_track.last_fm_track_id', '=', 'last_fm_tracks.id')
-                ->leftJoin('last_fm_tags', 'last_fm_tags.id', '=', 'last_fm_tag_last_fm_track.last_fm_tag_id')
-                ->whereIn('last_fm_artists.name', $artistNames)
-                ->whereIn('last_fm_tracks.name', $trackNames)
-                ->orderBy('last_fm_tracks.id')
-                ->get([
-                    'last_fm_tracks.id as track_id',
-                    'last_fm_artists.name as artist_name',
-                    'last_fm_tracks.name as track_name',
-                    'last_fm_albums.name as album_name',
-                    'last_fm_albums.mbid as album_mbid',
-                    'last_fm_tags.name as tag_name',
-                ]);
+            $artistNames = $this->getArtistNames($chunk);
+            $trackNames = $this->getTrackNames($chunk);
+
+            $rows = $this->getTracks($artistNames, $trackNames);
 
             foreach ($rows as $row) {
                 $key = ($row->artist_name)."\0".($row->track_name);

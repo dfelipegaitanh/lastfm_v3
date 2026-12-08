@@ -26,7 +26,7 @@ beforeEach(function (): void {
     LastFmTestHelper::configure();
 });
 
-it('syncs eligible weeks via lastfm:sync-weekly-v2, respects user and limit, and uses isolated v2 cache', function (): void {
+it('syncs eligible weeks via lastfm:sync-weekly, respects user and limit, and caches track metadata', function (): void {
     Http::fake([
         'ws.audioscrobbler.com/2.0/*' => function (Request $request) {
             return match ($request['method']) {
@@ -47,7 +47,7 @@ it('syncs eligible weeks via lastfm:sync-weekly-v2, respects user and limit, and
         },
     ]);
 
-    $this->artisan('lastfm:sync-weekly-v2', ['user' => 'customuser', '--limit' => 2])
+    $this->artisan('lastfm:sync-weekly', ['user' => 'customuser', '--limit' => 2])
         ->assertSuccessful();
 
     // Chart before registered.unixtime (1702857600 -> 1703462400) must be excluded.
@@ -65,14 +65,12 @@ it('syncs eligible weeks via lastfm:sync-weekly-v2, respects user and limit, and
         ->and(DB::table('last_fm_tag_last_fm_track')->count())->toBe(2)
         ->and(LastFmTrackPlaycounts::query()->count())->toBe(2);
 
-    // Confirm v2 cache key exists and legacy lfm.* key was never written.
-    $v2TrackKey = LastFmClient::v2CacheKey('track.getinfo', ['artist' => 'Radiohead', 'track' => 'Creep']);
-    $legacyTrackKey = 'lfm.track.getinfo.'.md5(serialize(['artist' => 'Radiohead', 'track' => 'Creep']));
-    $v2ChartListKey = LastFmClient::v2CacheKey('user.getweeklychartlist', ['user' => 'customuser']);
+    // Confirm track metadata cache key exists while chart list remains uncached.
+    $trackCacheKey = LastFmClient::cacheKey('track.getinfo', ['artist' => 'Radiohead', 'track' => 'Creep']);
+    $chartListCacheKey = LastFmClient::cacheKey('user.getweeklychartlist', ['user' => 'customuser']);
 
-    expect(Cache::has($v2TrackKey))->toBeTrue()
-        ->and(Cache::has($legacyTrackKey))->toBeFalse()
-        ->and(Cache::has($v2ChartListKey))->toBeFalse();
+    expect(Cache::has($trackCacheKey))->toBeTrue()
+        ->and(Cache::has($chartListCacheKey))->toBeFalse();
 
     Http::assertNotSent(fn (Request $request): bool => $request['method'] === 'user.getweeklytrackchart' && (string) $request['from'] === '1702857600');
 });
@@ -95,7 +93,7 @@ it('uses configured default user and top_songs limit when arguments are omitted'
         },
     ]);
 
-    $this->artisan('lastfm:sync-weekly-v2')
+    $this->artisan('lastfm:sync-weekly')
         ->assertSuccessful();
 
     $chart = LastFmChart::query()->first();
@@ -112,7 +110,7 @@ it('returns FAILURE exit code with zero HTTP calls when no user is provided or c
 
     Http::fake();
 
-    $this->artisan('lastfm:sync-weekly-v2')
+    $this->artisan('lastfm:sync-weekly')
         ->expectsOutput('No se especificó un usuario')
         ->assertFailed();
 
@@ -123,7 +121,7 @@ it('returns FAILURE exit code with zero HTTP calls when no user is provided or c
 it('returns FAILURE exit code with zero HTTP calls when limit is zero or negative', function (int $invalidLimit): void {
     Http::fake();
 
-    $this->artisan('lastfm:sync-weekly-v2', ['user' => 'testuser', '--limit' => $invalidLimit])
+    $this->artisan('lastfm:sync-weekly', ['user' => 'testuser', '--limit' => $invalidLimit])
         ->expectsOutput('El límite debe ser mayor a 0')
         ->assertFailed();
 
@@ -145,7 +143,7 @@ it('skips weeks already synced for the same user and play_count_limit without re
         },
     ]);
 
-    $this->artisan('lastfm:sync-weekly-v2', ['user' => 'testuser', '--limit' => 10])
+    $this->artisan('lastfm:sync-weekly', ['user' => 'testuser', '--limit' => 10])
         ->assertSuccessful();
 
     Http::assertNotSent(fn (Request $request): bool => $request['method'] === 'user.getweeklytrackchart');
@@ -176,7 +174,7 @@ it('isolates synced weeks strictly by user and play_count_limit', function (): v
         },
     ]);
 
-    $this->artisan('lastfm:sync-weekly-v2', ['user' => 'testuser', '--limit' => 20])
+    $this->artisan('lastfm:sync-weekly', ['user' => 'testuser', '--limit' => 20])
         ->assertSuccessful();
 
     $testuserCharts = LastFmChart::query()
@@ -210,7 +208,7 @@ it('handles HTTP 500 and logical API errors resiliently while syncing remaining 
         },
     ]);
 
-    $this->artisan('lastfm:sync-weekly-v2', ['user' => 'testuser', '--limit' => 1])
+    $this->artisan('lastfm:sync-weekly', ['user' => 'testuser', '--limit' => 1])
         ->assertSuccessful();
 
     Log::shouldHaveReceived('error')->once();
@@ -238,7 +236,7 @@ it('renders telemetry statistics when show_logs is enabled', function (): void {
         },
     ]);
 
-    $this->artisan('lastfm:sync-weekly-v2', ['user' => 'testuser', '--limit' => 1])
+    $this->artisan('lastfm:sync-weekly', ['user' => 'testuser', '--limit' => 1])
         ->expectsOutputToContain('Estadísticas')
         ->assertSuccessful();
 });

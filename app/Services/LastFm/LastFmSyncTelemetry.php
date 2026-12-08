@@ -34,14 +34,14 @@ final class LastFmSyncTelemetry
     {
         /** @var array<string, int> $apiCallsByMethod */
         $apiCallsByMethod = $this->client
-            ->getV2CallLog()
+            ->getCallLog()
             ->countBy('method')
             ->map(static fn (int|string $count): int => (int) $count)
             ->all();
 
         return new SyncTelemetrySnapshotData(
-            apiCalls: $this->client->getV2CallCount(),
-            cacheHits: $this->client->getV2CacheHitCount(),
+            apiCalls: $this->client->getCallCount(),
+            cacheHits: $this->client->getCacheHitCount(),
             apiCallsByMethod: $apiCallsByMethod,
             dbQueries: array_sum($this->dbQueriesByType),
             dbQueriesByType: $this->dbQueriesByType,
@@ -50,7 +50,7 @@ final class LastFmSyncTelemetry
 
     public function start(bool $trackDbQueries = false): void
     {
-        $this->client->resetV2Telemetry();
+        $this->client->resetTelemetry();
         $this->dbQueriesByType = [];
         $this->trackingDbQueries = $trackDbQueries;
         $this->active = true;
