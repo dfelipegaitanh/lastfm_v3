@@ -41,7 +41,7 @@
 
 ## 4. Pipeline Principal: `SyncWeeklyCharts` (`lastfm:sync-weekly`, ADR-0004)
 
-Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Commands/SyncWeeklyCharts.php`). *(También coexiste localmente `lastfm:sync-weekly-legacy` + `App\Actions\LastFm\Legacy\*` + `LastFmClient::legacy*` marcados `@deprecated`/`#[Deprecated]` y excluidos en `.git/info/exclude`.)*
+Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Commands/SyncWeeklyCharts.php`).
 
 1. **Validación:** retorna `self::FAILURE` si falta `{user}` o `--limit <= 0`.
 2. **Descubrimiento (`DiscoverWeeklyChartsAction`):** usa `LastFmClient::getUserInfo()` + `getWeeklyChartList()` (`cache: false`), hidrata `LastFmUserProfileData` / `ChartWindowData` y filtra con `ChartWindowData::isOnOrAfter($profile->registeredAt)` (entero estricto).
