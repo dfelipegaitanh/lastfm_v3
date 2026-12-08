@@ -41,26 +41,26 @@
 
 ## 4. Pipeline Principal: `SyncWeeklyCharts` (`lastfm:sync-weekly`, ADR-0004)
 
-Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Commands/SyncWeeklyCharts.php`).
+Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Commands/SyncWeeklyCharts.php`). *(También coexiste localmente `lastfm:sync-weekly-legacy` + `App\Actions\LastFm\Legacy\*` + `LastFmClient::legacy*` marcados `@deprecated`/`#[Deprecated]` y excluidos en `.git/info/exclude`.)*
 
 1. **Validación:** retorna `self::FAILURE` si falta `{user}` o `--limit <= 0`.
-2. **Descubrimiento (`DiscoverWeeklyChartsAction`):** usa `LastFmClient::fetchUserProfile()` + `fetchWeeklyChartWindows()` (`cache: false`), filtra con `ChartWindowData::isOnOrAfter($profile->registeredAt)` (entero estricto).
-3. **Orquestación (`SyncUserWeeklyChartsAction`):** desacoplada de CLI, crea instancias frescas por corrida (cero estado `static`) de `LastFmSyncTelemetry`, `TrackMetadataResolver` y `WeeklyChartCatalogWriter`; maneja errores por semana con `try/catch (Throwable)` + `Log::error`.
-4. **Resolución 3 niveles (`TrackMetadataResolver`):** memoria de la corrida → 1 query batch en BD local (`last_fm_tracks` + relaciones) → `LastFmClient::fetchTrackMetadataBatch()` (`Http::pool()` concurrente) solo para tracks desconocidos.
+2. **Descubrimiento (`DiscoverWeeklyChartsAction`):** usa `LastFmClient::getUserInfo()` + `getWeeklyChartList()` (`cache: false`), hidrata `LastFmUserProfileData` / `ChartWindowData` y filtra con `ChartWindowData::isOnOrAfter($profile->registeredAt)` (entero estricto).
+3. **Orquestación (`SyncUserWeeklyChartsAction`):** desacoplada de CLI, obtiene tracks con `LastFmClient::getWeeklyTrackList()`, hidrata `WeeklyTrackEntryData`, aplica el filtro de negocio `$entry->rank >= 1 && $entry->rank <= $limit`, crea instancias frescas por corrida (cero estado `static`) de `LastFmSyncTelemetry`, `TrackMetadataResolver` y `WeeklyChartCatalogWriter`; maneja errores por semana con `try/catch (Throwable)` + `Log::error`.
+4. **Resolución 3 niveles (`TrackMetadataResolver`):** memoria de la corrida → 1 query batch en BD local (`last_fm_tracks` + relaciones) → `LastFmClient::getTrackInfoBatch()` (`resolveBatch()` con `Http::pool()` concurrente) e hidrata `TrackMetadataData` solo para tracks desconocidos.
 5. **Persistencia set-based O(1) (`WeeklyChartCatalogWriter`):** dentro de `DB::transaction()`, bulk `insertOrIgnore` + 1 `SELECT` por entidad (`LastFmArtist`, `LastFmAlbum`, `LastFmTrack`, `LastFmTag`, sin `mbid` en criterio único), `insertOrIgnore` batch en pivot, `upsert` deduplicado en `last_fm_track_playcounts` y `$chart->markAsSynced()` atómico.
 6. **DTOs & Excepción:** `app/Data/LastFm/*` (9 `final readonly` DTOs + `WeekSyncStatus` enum) y `app/Exceptions/LastFmApiException.php`.
 
 ## 5. Cliente HTTP, API Last.fm y Caché (`App\Clients\LastFmClient`)
 
 - **Documentación oficial:** https://www.last.fm/api (catálogo local bajo demanda: `lastfm_api_reference.md` en la raíz; no copiar endpoints no usados al Brain).
-- **HTTP:** `connectTimeout(5)`, `timeout(8)`, `retry(2, 200, throw: false)`, `api_key` + `format=json` (inyectado vía `client()` / `fetchTrackMetadataBatch()`).
-- **Caché (`lastfm:*`):** `lastfm:{method}:{sha256(canonical_json_params)}` (`LastFmClient::cacheKey()`). Con `cache: false` (`fetchWeeklyChartWindows`) nunca lee ni escribe caché; errores HTTP 200 con `{"error": ...}` y fallos HTTP/conexión lanzan `LastFmApiException` (sin cachear y sin exponer `api_key`); la telemetría (`getCallLog()`, `getCallCount()`, `getCacheHitCount()`, `resetTelemetry()`) es por instancia.
+- **HTTP (transporte puro, cero DTOs ni reglas de negocio):** `connectTimeout(5)`, `timeout(8)`, `retry(2, 200, throw: false)`, `api_key` + `format=json`, mediante `resolve()` y `resolveBatch()` genérico con `Http::pool()`.
+- **Caché (`lastfm:*`):** `lastfm:{method}:{sha256(canonical_json_params)}` (`LastFmClient::cacheKey()`). Con `cache: false` (`getWeeklyChartList`) nunca lee ni escribe caché; errores HTTP 200 con `{"error": ...}` y fallos HTTP/conexión lanzan `LastFmApiException` (sin cachear y sin exponer `api_key`); la telemetría (`getCallLog()`, `getCallCount()`, `getCacheHitCount()`, `resetTelemetry()`) es por instancia.
 - **Singleton:** `LastFmServiceProvider` registra `App\Clients\LastFmClient` como singleton.
-- **Métodos API activos (4 métodos; si se suma otro, registrarlo aquí y añadir fixture en tests):**
-  - `user.getinfo` → `user` (`registered.unixtime`) — cache forever (`fetchUserProfile`).
-  - `user.getweeklychartlist` → `weeklychartlist.chart` (`from`, `to`) — **sin caché** (`fetchWeeklyChartWindows`).
-  - `user.getweeklytrackchart` → `weeklytrackchart.track` (`name`, `mbid`, `playcount`, `artist.#text`, `artist.mbid`, `@attr.rank`) — cache forever (`fetchWeeklyTrackEntries`).
-  - `track.getinfo` → `track` (`album.title`, `album.mbid`, `toptags.tag[].name`) — cache forever (`fetchTrackMetadata` / `fetchTrackMetadataBatch`).
+- **Métodos API activos (retornan `array` normalizado; si se suma otro, registrarlo aquí y añadir fixture en tests):**
+  - `user.getinfo` → `user` (`registered.unixtime`) — cache forever (`getUserInfo`).
+  - `user.getweeklychartlist` → `weeklychartlist.chart` (`from`, `to`) — **sin caché** (`getWeeklyChartList`).
+  - `user.getweeklytrackchart` → `weeklytrackchart.track` (`name`, `mbid`, `playcount`, `artist.#text`, `artist.mbid`, `@attr.rank`) — cache forever (`getWeeklyTrackList`).
+  - `track.getinfo` → `track` (`album.title`, `album.mbid`, `toptags.tag[].name`) — cache forever (`getTrackInfo` / `getTrackInfoBatch`).
 - **Quirks JSON de Last.fm:** las claves usan `#text` y `@attr` (p. ej. `artist.#text`, `@attr.rank`), y campos numéricos (`playcount`, `rank`, `unixtime`) llegan como strings → castear explícitamente a `int`. Los ejemplos completos de respuestas viven como fixtures en `tests/Fixtures/LastFm/`, no en el Brain.
 - Todo consumo externo pasa por `app/Clients/<Servicio>Client.php`, nunca `Http::` suelto en Actions o Controllers.
 

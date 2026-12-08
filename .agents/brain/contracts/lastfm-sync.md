@@ -60,9 +60,9 @@ Todos `declare(strict_types=1);` y `final readonly class` (o `enum`):
   - `public const string CACHE_PREFIX = 'lastfm:';`
   - `public static function cacheKey(string $method, array $params): string`
   - Telemetría por instancia: `getCallLog()`, `getCallCount()`, `getCacheHitCount()`, `resetTelemetry()`.
-  - Métodos tipados: `fetchUserProfile()`, `fetchWeeklyChartWindows()` (`cache: false`), `fetchWeeklyTrackEntries()`, `fetchTrackMetadata()`, `fetchTrackMetadataBatch()` (`Http::pool()`).
+  - Métodos puros de transporte (retornan `array` normalizado, sin DTOs ni filtros de negocio, apoyados en `resolve()` y `resolveBatch()` genérico con `Http::pool()`): `getUserInfo()`, `getWeeklyChartList()` (`cache: false`), `getWeeklyTrackList()`, `getTrackInfo()`, `getTrackInfoBatch()`.
   - Errores HTTP o JSON con `'error'` lanzan `LastFmApiException` sin cachear.
 - **`LastFmSyncTelemetry`:** `start(bool $trackDbQueries = false)`, `stop()`, `snapshot()`.
-- **`TrackMetadataResolver`:** resolución en 3 niveles por corrida (RAM → BD batch chunk `400` → `fetchTrackMetadataBatch()`).
+- **`TrackMetadataResolver`:** resolución en 3 niveles por corrida (RAM → BD batch chunk `400` → `getTrackInfoBatch()` + hidratación `TrackMetadataData`).
 - **`WeeklyChartCatalogWriter`:** persistencia set-based `O(1)` dentro de `DB::transaction()` (`insertOrIgnore` + `SELECT` + `upsert` + `$chart->markAsSynced()`).
 - **`DiscoverWeeklyChartsAction`** + **`SyncUserWeeklyChartsAction`** + **`SyncWeeklyCharts`** (`#[Signature('lastfm:sync-weekly {user?} {--limit=}')]`).
