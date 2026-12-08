@@ -172,3 +172,50 @@ it('reuses resolved track metadata across weeks so track.getinfo is only fetched
         ->and($summary->telemetry->apiCallsByMethod['track.getinfo'] ?? 0)->toBe(1)
         ->and(LastFmTrackPlaycounts::query()->count())->toBe(2);
 });
+
+it('filters weekly track entries strictly by rank between 1 and limit, excluding rank 0 and ranks above limit', function (): void {
+    $weeklyTracks = LastFmTestHelper::fixture('user_getweeklytrackchart');
+    array_unshift($weeklyTracks['weeklytrackchart']['track'], [
+        'artist' => ['mbid' => '', '#text' => 'Unknown Artist'],
+        'mbid' => '',
+        'name' => 'Zero Rank Track',
+        '@attr' => ['rank' => '0'],
+        'playcount' => '99',
+    ]);
+
+    Http::fake([
+        'ws.audioscrobbler.com/2.0/*' => function (Request $request) use ($weeklyTracks) {
+            return match ($request['method']) {
+                'user.getinfo' => Http::response(LastFmTestHelper::fixture('user_getinfo')),
+                'user.getweeklychartlist' => Http::response(LastFmTestHelper::fixture('user_getweeklychartlist_single_object')),
+                'user.getweeklytrackchart' => Http::response($weeklyTracks),
+                'track.getinfo' => match ($request['track']) {
+                    'Creep' => Http::response(LastFmTestHelper::fixture('track_getinfo')),
+                    'Glory Box' => Http::response(LastFmTestHelper::fixture('track_getinfo_without_album')),
+                    default => Http::response([], 404),
+                },
+                default => Http::response([], 404),
+            };
+        },
+    ]);
+
+    $client = new LastFmClient;
+    $action = new SyncUserWeeklyChartsAction($client, new DiscoverWeeklyChartsAction($client));
+
+    /** @var array<int, WeekSyncResultData> $events */
+    $events = [];
+
+    $summary = $action->execute(
+        user: 'testuser',
+        limit: 2,
+        onWeekProcessed: function (WeekSyncResultData $result) use (&$events): void {
+            $events[] = $result;
+        },
+    );
+
+    expect($summary->syncedCount)->toBe(1)
+        ->and($events)->toHaveCount(1)
+        ->and($events[0]->tracks->map(static fn ($enriched): int => $enriched->entry->rank)->all())->toBe([1, 2])
+        ->and($events[0]->tracks->map(static fn ($enriched): string => $enriched->entry->track)->all())->toBe(['Creep', 'Glory Box'])
+        ->and(LastFmTrackPlaycounts::query()->orderBy('rank')->pluck('rank')->all())->toBe([1, 2]);
+});

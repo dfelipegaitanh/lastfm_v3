@@ -8,6 +8,7 @@ use App\Clients\LastFmClient;
 use App\Data\LastFm\ChartWindowData;
 use App\Data\LastFm\EnrichedWeeklyTrackData;
 use App\Data\LastFm\SyncRunSummaryData;
+use App\Data\LastFm\WeeklyTrackEntryData;
 use App\Data\LastFm\WeekSyncResultData;
 use App\Data\LastFm\WeekSyncStatus;
 use App\Models\LastFmChart;
@@ -53,6 +54,7 @@ final class SyncUserWeeklyChartsAction
 
         try {
             $discovered = $this->discoverCharts->execute($user);
+            dd($discovered);
             $registeredAt = $discovered->profile->registeredAt;
             $totalWeeks = $discovered->windows->count();
             $existingCharts = $this->getExistingCharts($user, $limit);
@@ -74,9 +76,10 @@ final class SyncUserWeeklyChartsAction
                 }
 
                 try {
-                    $entries = $this->client->fetchWeeklyTrackEntries($user, $window->from, $window->to, $limit);
-
-                    dd($entries);
+                    $entries = Collection::make($this->client->getWeeklyTrackList($user, $window->from, $window->to))
+                        ->map(static fn (array $item): WeeklyTrackEntryData => WeeklyTrackEntryData::fromApi($item))
+                        ->filter(static fn (WeeklyTrackEntryData $entry): bool => $entry->rank >= 1 && $entry->rank <= $limit)
+                        ->values();
 
                     if ($entries->isEmpty()) {
                         $chart->markAsSynced();

@@ -6,10 +6,6 @@ namespace App\Clients;
 
 use const JSON_THROW_ON_ERROR;
 
-use App\Data\LastFm\ChartWindowData;
-use App\Data\LastFm\LastFmUserProfileData;
-use App\Data\LastFm\TrackMetadataData;
-use App\Data\LastFm\WeeklyTrackEntryData;
 use App\Exceptions\LastFmApiException;
 use Deprecated;
 use Exception;
@@ -114,174 +110,6 @@ final class LastFmClient
         self::$legacyCallLog = [];
     }
 
-    public function fetchTrackMetadata(string $artist, string $track): TrackMetadataData
-    {
-        $data = $this->resolve(
-            method: 'track.getinfo',
-            params: ['artist' => $artist, 'track' => $track],
-            dataKey: 'track',
-            cache: true,
-        );
-
-        return TrackMetadataData::fromApi($data);
-    }
-
-    /**
-     * @param  array<string, array{artist: string, track: string}>  $pairs
-     * @return array<string, TrackMetadataData>
-     */
-    public function fetchTrackMetadataBatch(array $pairs, int $concurrency = 10): array
-    {
-        if ($pairs === []) {
-            return [];
-        }
-
-        $results = [];
-        /** @var array<string, array{params: array{artist: string, track: string}, keys: array<int, string>}> $missesByCacheKey */
-        $missesByCacheKey = [];
-
-        foreach ($pairs as $key => $pair) {
-            $params = [
-                'artist' => $pair['artist'],
-                'track' => $pair['track'],
-            ];
-            $cacheKey = self::cacheKey('track.getinfo', $params);
-            $cached = Cache::get($cacheKey);
-
-            if (is_array($cached)) {
-                $this->cacheHits++;
-                $results[$key] = TrackMetadataData::fromApi($cached);
-
-                continue;
-            }
-
-            if (! array_key_exists($cacheKey, $missesByCacheKey)) {
-                $missesByCacheKey[$cacheKey] = [
-                    'params' => $params,
-                    'keys' => [],
-                ];
-            }
-
-            $missesByCacheKey[$cacheKey]['keys'][] = $key;
-        }
-
-        if ($missesByCacheKey !== []) {
-            $apiKey = $this->requireApiKey('track.getinfo', []);
-            $chunkSize = max(1, $concurrency);
-
-            foreach (array_chunk($missesByCacheKey, $chunkSize, true) as $chunk) {
-                $responses = Http::pool(function (Pool $pool) use ($chunk, $apiKey): void {
-                    foreach ($chunk as $cacheKey => $item) {
-                        $this->callLog[] = [
-                            'method' => 'track.getinfo',
-                            'params' => $this->sanitizeParams($item['params']),
-                        ];
-
-                        $pool->as($cacheKey)
-                            ->baseUrl($this->baseUrl)
-                            ->connectTimeout(5)
-                            ->timeout(8)
-                            ->retry(2, 200, throw: false)
-                            ->withQueryParameters([
-                                'api_key' => $apiKey,
-                                'format' => 'json',
-                            ])
-                            ->get('', array_merge([
-                                'method' => 'track.getinfo',
-                            ], $item['params']));
-                    }
-                });
-
-                foreach ($chunk as $cacheKey => $item) {
-                    $response = $responses[$cacheKey] ?? null;
-
-                    if ($response instanceof Throwable) {
-                        throw new LastFmApiException(
-                            message: sprintf('Last.fm request failed on track.getinfo: %s', $response->getMessage()),
-                            method: 'track.getinfo',
-                            params: $this->sanitizeParams($item['params']),
-                            previous: $response,
-                        );
-                    }
-
-                    if (! $response instanceof Response) {
-                        throw new LastFmApiException(
-                            message: 'Last.fm pool did not return a response for track.getinfo.',
-                            method: 'track.getinfo',
-                            params: $this->sanitizeParams($item['params']),
-                        );
-                    }
-
-                    $data = $this->parseResponse($response, 'track.getinfo', $item['params'], 'track');
-                    Cache::forever($cacheKey, $data);
-
-                    $metadata = TrackMetadataData::fromApi($data);
-
-                    foreach ($item['keys'] as $originalKey) {
-                        $results[$originalKey] = $metadata;
-                    }
-                }
-            }
-        }
-
-        $ordered = [];
-
-        foreach ($pairs as $key => $pair) {
-            if (array_key_exists($key, $results)) {
-                $ordered[$key] = $results[$key];
-            }
-        }
-
-        return $ordered;
-    }
-
-    public function fetchUserProfile(string $user): LastFmUserProfileData
-    {
-        $data = $this->resolve(
-            method: 'user.getinfo',
-            params: ['user' => $user],
-            dataKey: 'user',
-            cache: true,
-        );
-
-        return LastFmUserProfileData::fromApi($data, $user);
-    }
-
-    /**
-     * @return Collection<int, ChartWindowData>
-     */
-    public function fetchWeeklyChartWindows(string $user): Collection
-    {
-        $data = $this->resolve(
-            method: 'user.getweeklychartlist',
-            params: ['user' => $user],
-            dataKey: 'weeklychartlist.chart',
-            cache: false,
-        );
-
-        return Collection::make($this->normalizeItemList($data))
-            ->map(static fn (array $item): ChartWindowData => ChartWindowData::fromApi($item))
-            ->values();
-    }
-
-    /**
-     * @return Collection<int, WeeklyTrackEntryData>
-     */
-    public function fetchWeeklyTrackEntries(string $user, int $from, int $to, int $limit): Collection
-    {
-        $data = $this->resolve(
-            method: 'user.getweeklytrackchart',
-            params: ['user' => $user, 'from' => $from, 'to' => $to],
-            dataKey: 'weeklytrackchart.track',
-            cache: true,
-        );
-
-        return Collection::make($this->normalizeItemList($data))
-            ->map(static fn (array $item): WeeklyTrackEntryData => WeeklyTrackEntryData::fromApi($item))
-            ->filter(static fn (WeeklyTrackEntryData $entry): bool => $entry->rank >= 1 && $entry->rank <= $limit)
-            ->values();
-    }
-
     public function getCacheHitCount(): int
     {
         return $this->cacheHits;
@@ -303,6 +131,77 @@ final class LastFmClient
     public function getDefaultUser(): ?string
     {
         return $this->defaultUser;
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    public function getTrackInfo(string $artist, string $track): array
+    {
+        return $this->resolve(
+            method: 'track.getinfo',
+            params: ['artist' => $artist, 'track' => $track],
+            dataKey: 'track',
+            cache: true,
+        );
+    }
+
+    /**
+     * @param  array<string, array{artist: string, track: string}>  $pairs
+     * @return array<string, array<mixed>>
+     */
+    public function getTrackInfoBatch(array $pairs, int $concurrency = 10): array
+    {
+        return $this->resolveBatch(
+            method: 'track.getinfo',
+            paramSets: $pairs,
+            dataKey: 'track',
+            cache: true,
+            concurrency: $concurrency,
+        );
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    public function getUserInfo(string $user): array
+    {
+        return $this->resolve(
+            method: 'user.getinfo',
+            params: ['user' => $user],
+            dataKey: 'user',
+            cache: true,
+        );
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function getWeeklyChartList(string $user): array
+    {
+        $data = $this->resolve(
+            method: 'user.getweeklychartlist',
+            params: ['user' => $user],
+            dataKey: 'weeklychartlist.chart',
+            cache: false,
+        );
+
+        return $this->normalizeItemList($data);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function getWeeklyTrackList(string $user, int $from, int $to): array
+    {
+        $data = $this->resolve(
+            method: 'user.getweeklytrackchart',
+            params: ['user' => $user, 'from' => $from, 'to' => $to],
+            dataKey: 'weeklytrackchart.track',
+            cache: true,
+        );
+
+        return $this->normalizeItemList($data);
     }
 
     #[Deprecated('Use the typed LastFmClient::fetch*() / getCallLog() methods instead.')]
@@ -584,6 +483,122 @@ final class LastFmClient
         Cache::forever($cacheKey, $data);
 
         return $data;
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $paramSets
+     * @return array<string, array<mixed>>
+     */
+    private function resolveBatch(
+        string $method,
+        array $paramSets,
+        ?string $dataKey = null,
+        bool $cache = true,
+        int $concurrency = 10,
+    ): array {
+        if ($paramSets === []) {
+            return [];
+        }
+
+        /** @var array<string, array<mixed>> $results */
+        $results = [];
+        /** @var array<string, array{params: array<string, mixed>, keys: array<int, string>}> $missesByCacheKey */
+        $missesByCacheKey = [];
+
+        foreach ($paramSets as $key => $params) {
+            $safeParams = $this->sanitizeParams($params);
+            $cacheKey = self::cacheKey($method, $safeParams);
+
+            if ($cache === true) {
+                $cached = Cache::get($cacheKey);
+
+                if (is_array($cached)) {
+                    $this->cacheHits++;
+                    $results[$key] = $cached;
+
+                    continue;
+                }
+            }
+
+            if (! array_key_exists($cacheKey, $missesByCacheKey)) {
+                $missesByCacheKey[$cacheKey] = [
+                    'params' => $safeParams,
+                    'keys' => [],
+                ];
+            }
+
+            $missesByCacheKey[$cacheKey]['keys'][] = $key;
+        }
+
+        if ($missesByCacheKey !== []) {
+            $apiKey = $this->requireApiKey($method, []);
+            $chunkSize = max(1, $concurrency);
+
+            foreach (array_chunk($missesByCacheKey, $chunkSize, true) as $chunk) {
+                $responses = Http::pool(function (Pool $pool) use ($chunk, $apiKey, $method): void {
+                    foreach ($chunk as $cacheKey => $item) {
+                        $this->callLog[] = [
+                            'method' => $method,
+                            'params' => $item['params'],
+                        ];
+
+                        $pool->as($cacheKey)
+                            ->baseUrl($this->baseUrl)
+                            ->connectTimeout(5)
+                            ->timeout(8)
+                            ->retry(2, 200, throw: false)
+                            ->withQueryParameters([
+                                'api_key' => $apiKey,
+                                'format' => 'json',
+                            ])
+                            ->get('', array_merge([
+                                'method' => $method,
+                            ], $item['params']));
+                    }
+                });
+
+                foreach ($chunk as $cacheKey => $item) {
+                    $response = $responses[$cacheKey] ?? null;
+
+                    if ($response instanceof Throwable) {
+                        throw new LastFmApiException(
+                            message: sprintf('Last.fm request failed on %s: %s', $method, $response->getMessage()),
+                            method: $method,
+                            params: $item['params'],
+                            previous: $response,
+                        );
+                    }
+
+                    if (! $response instanceof Response) {
+                        throw new LastFmApiException(
+                            message: sprintf('Last.fm pool did not return a response for %s.', $method),
+                            method: $method,
+                            params: $item['params'],
+                        );
+                    }
+
+                    $data = $this->parseResponse($response, $method, $item['params'], $dataKey);
+
+                    if ($cache === true) {
+                        Cache::forever($cacheKey, $data);
+                    }
+
+                    foreach ($item['keys'] as $originalKey) {
+                        $results[$originalKey] = $data;
+                    }
+                }
+            }
+        }
+
+        $ordered = [];
+
+        foreach ($paramSets as $key => $params) {
+            if (array_key_exists($key, $results)) {
+                $ordered[$key] = $results[$key];
+            }
+        }
+
+        return $ordered;
     }
 
     /**
