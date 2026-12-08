@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Services\LastFm;
 
 use App\Data\LastFm\EnrichedWeeklyTrackData;
+use App\Models\LastFmAlbum;
+use App\Models\LastFmArtist;
 use App\Models\LastFmChart;
+use App\Models\LastFmTrack;
 use App\Models\LastFmTrackPlaycounts;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -79,11 +82,68 @@ final class WeeklyChartCatalogWriter
     }
 
     /**
+     * @param  array<string, int>  $albumIdMap
+     */
+    private function resolveAlbumId(int $artistId, EnrichedWeeklyTrackData $enriched, array &$albumIdMap): int
+    {
+        $albumName = $enriched->metadata->album;
+        $key = $this->albumKey($artistId, $albumName);
+
+        if (isset($albumIdMap[$key])) {
+            return $albumIdMap[$key];
+        }
+
+        return $albumIdMap[$key] = LastFmAlbum::firstOrCreate(
+            ['last_fm_artist_id' => $artistId, 'name' => $albumName],
+            ['mbid' => $enriched->metadata->albumMbid],
+        )->id;
+    }
+
+    /**
+     * @param  array<string, int>  $artistIdMap
+     */
+    private function resolveArtistId(EnrichedWeeklyTrackData $enriched, array &$artistIdMap): int
+    {
+        $artistName = $enriched->entry->artist;
+
+        if (isset($artistIdMap[$artistName])) {
+            return $artistIdMap[$artistName];
+        }
+
+        $artistMbid = $enriched->entry->artistMbid !== '' ? $enriched->entry->artistMbid : null;
+
+        return $artistIdMap[$artistName] = LastFmArtist::firstOrCreate(
+            ['name' => $artistName],
+            ['mbid' => $artistMbid],
+        )->id;
+    }
+
+    /**
+     * @param  array<string, int>  $trackIdMap
+     */
+    private function resolveTrackId(int $artistId, int $albumId, EnrichedWeeklyTrackData $enriched, array &$trackIdMap): int
+    {
+        $trackName = $enriched->entry->track;
+        $key = $this->trackKey($artistId, $albumId, $trackName);
+
+        if (isset($trackIdMap[$key])) {
+            return $trackIdMap[$key];
+        }
+
+        $trackMbid = $enriched->entry->trackMbid !== '' ? $enriched->entry->trackMbid : null;
+
+        return $trackIdMap[$key] = LastFmTrack::firstOrCreate(
+            ['last_fm_artist_id' => $artistId, 'last_fm_album_id' => $albumId, 'name' => $trackName],
+            ['mbid' => $trackMbid],
+        )->id;
+    }
+
+    /**
      * @param  Collection<int, EnrichedWeeklyTrackData>  $tracks
      * @param  array<string, int>  $artistIdMap
      * @param  array<string, int>  $albumIdMap
      */
-    private function syncAlbums(Collection $tracks, string $now, array $artistIdMap, array &$albumIdMap): void
+    private function syncAlbums(Collection $tracks, string $now, array &$artistIdMap, array &$albumIdMap): void
     {
         /** @var array<string, array{last_fm_artist_id: int, name: string, mbid: ?string, created_at: string, updated_at: string}> $missing */
         $missing = [];
@@ -93,7 +153,7 @@ final class WeeklyChartCatalogWriter
         $albumNames = [];
 
         foreach ($tracks as $enriched) {
-            $artistId = $artistIdMap[$enriched->entry->artist];
+            $artistId = $this->resolveArtistId($enriched, $artistIdMap);
             $albumName = $enriched->metadata->album;
             $key = $this->albumKey($artistId, $albumName);
 
@@ -189,8 +249,8 @@ final class WeeklyChartCatalogWriter
     private function syncTracks(
         Collection $tracks,
         string $now,
-        array $artistIdMap,
-        array $albumIdMap,
+        array &$artistIdMap,
+        array &$albumIdMap,
         array &$trackIdMap,
     ): void {
         /** @var array<string, array{last_fm_artist_id: int, last_fm_album_id: int, name: string, mbid: ?string, created_at: string, updated_at: string}> $missing */
@@ -203,8 +263,8 @@ final class WeeklyChartCatalogWriter
         $trackNames = [];
 
         foreach ($tracks as $enriched) {
-            $artistId = $artistIdMap[$enriched->entry->artist];
-            $albumId = $albumIdMap[$this->albumKey($artistId, $enriched->metadata->album)];
+            $artistId = $this->resolveArtistId($enriched, $artistIdMap);
+            $albumId = $this->resolveAlbumId($artistId, $enriched, $albumIdMap);
             $trackName = $enriched->entry->track;
             $key = $this->trackKey($artistId, $albumId, $trackName);
 
@@ -264,9 +324,9 @@ final class WeeklyChartCatalogWriter
     private function syncTrackTags(
         Collection $tracks,
         string $now,
-        array $artistIdMap,
-        array $albumIdMap,
-        array $trackIdMap,
+        array &$artistIdMap,
+        array &$albumIdMap,
+        array &$trackIdMap,
         array &$tagIdMap,
         array &$trackTagsSyncedMap,
     ): void {
@@ -277,9 +337,9 @@ final class WeeklyChartCatalogWriter
         $pendingTrackTags = [];
 
         foreach ($tracks as $enriched) {
-            $artistId = $artistIdMap[$enriched->entry->artist];
-            $albumId = $albumIdMap[$this->albumKey($artistId, $enriched->metadata->album)];
-            $trackId = $trackIdMap[$this->trackKey($artistId, $albumId, $enriched->entry->track)];
+            $artistId = $this->resolveArtistId($enriched, $artistIdMap);
+            $albumId = $this->resolveAlbumId($artistId, $enriched, $albumIdMap);
+            $trackId = $this->resolveTrackId($artistId, $albumId, $enriched, $trackIdMap);
 
             if (isset($trackTagsSyncedMap[$trackId]) || isset($pendingTrackTags[$trackId])) {
                 continue;
@@ -358,17 +418,17 @@ final class WeeklyChartCatalogWriter
     private function upsertPlaycounts(
         LastFmChart $chart,
         Collection $tracks,
-        array $artistIdMap,
-        array $albumIdMap,
-        array $trackIdMap,
+        array &$artistIdMap,
+        array &$albumIdMap,
+        array &$trackIdMap,
     ): void {
         /** @var array<int, array{last_fm_chart_id: int, last_fm_track_id: int, playcount: int, rank: int}> $playcountsByTrackId */
         $playcountsByTrackId = [];
 
         foreach ($tracks as $enriched) {
-            $artistId = $artistIdMap[$enriched->entry->artist];
-            $albumId = $albumIdMap[$this->albumKey($artistId, $enriched->metadata->album)];
-            $trackId = $trackIdMap[$this->trackKey($artistId, $albumId, $enriched->entry->track)];
+            $artistId = $this->resolveArtistId($enriched, $artistIdMap);
+            $albumId = $this->resolveAlbumId($artistId, $enriched, $albumIdMap);
+            $trackId = $this->resolveTrackId($artistId, $albumId, $enriched, $trackIdMap);
 
             if (isset($playcountsByTrackId[$trackId])) {
                 continue;

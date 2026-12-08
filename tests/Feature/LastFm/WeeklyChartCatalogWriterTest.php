@@ -268,3 +268,85 @@ it('has zero static mutable properties and suffers no cross-instance leakage', f
     expect($secondChart->fresh()->synced)->toBeTrue()
         ->and(LastFmTrackPlaycounts::query()->where('last_fm_chart_id', $secondChart->id)->count())->toBe(2);
 });
+
+it('resolves numeric-string names and case variants without undefined array key errors', function (): void {
+    $firstChart = LastFmChart::forChart(1704067200, 1704672000, 20, 'testuser');
+    $secondChart = LastFmChart::forChart(1704672000, 1705276800, 20, 'testuser');
+
+    $writer = new WeeklyChartCatalogWriter;
+
+    $writer->write($firstChart, Collection::make([
+        new EnrichedWeeklyTrackData(
+            entry: new WeeklyTrackEntryData(
+                artist: '5',
+                artistMbid: 'artist-5',
+                track: '5',
+                trackMbid: 'track-5',
+                playcount: 10,
+                rank: 1,
+            ),
+            metadata: new TrackMetadataData(
+                album: '5',
+                albumMbid: 'album-5',
+                tags: ['5', 'Electronic'],
+            ),
+        ),
+    ]));
+
+    // Fresh writer instance with case variants of existing catalog records.
+    $freshWriter = new WeeklyChartCatalogWriter;
+    $freshWriter->write($secondChart, Collection::make([
+        new EnrichedWeeklyTrackData(
+            entry: new WeeklyTrackEntryData(
+                artist: '5',
+                artistMbid: 'artist-5',
+                track: '5',
+                trackMbid: 'track-5',
+                playcount: 12,
+                rank: 1,
+            ),
+            metadata: new TrackMetadataData(
+                album: '5',
+                albumMbid: 'album-5',
+                tags: ['5', 'electronic'],
+            ),
+        ),
+        new EnrichedWeeklyTrackData(
+            entry: new WeeklyTrackEntryData(
+                artist: 'Radiohead',
+                artistMbid: 'artist-rh',
+                track: 'Creep',
+                trackMbid: 'track-creep',
+                playcount: 8,
+                rank: 2,
+            ),
+            metadata: new TrackMetadataData(
+                album: 'Pablo Honey',
+                albumMbid: 'album-ph',
+                tags: ['Rock'],
+            ),
+        ),
+        new EnrichedWeeklyTrackData(
+            entry: new WeeklyTrackEntryData(
+                artist: 'radiohead',
+                artistMbid: 'artist-rh',
+                track: 'creep',
+                trackMbid: 'track-creep',
+                playcount: 5,
+                rank: 3,
+            ),
+            metadata: new TrackMetadataData(
+                album: 'pablo honey',
+                albumMbid: 'album-ph',
+                tags: ['rock'],
+            ),
+        ),
+    ]));
+
+    expect($firstChart->fresh()->synced)->toBeTrue()
+        ->and($secondChart->fresh()->synced)->toBeTrue()
+        ->and(LastFmTrackPlaycounts::query()->where('last_fm_chart_id', $secondChart->id)->count())->toBe(3)
+        ->and(LastFmArtist::query()->where('name', '5')->count())->toBe(1)
+        ->and(LastFmAlbum::query()->where('name', '5')->count())->toBe(1)
+        ->and(LastFmTrack::query()->where('name', '5')->count())->toBe(1);
+});
