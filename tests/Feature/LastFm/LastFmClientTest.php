@@ -273,7 +273,7 @@ it('keeps telemetry strictly instance-scoped with zero cross-instance leakage', 
         ->and($secondClient->getCacheHitCount())->toBe(1);
 });
 
-it('throws LastFmApiException when a batch track.getinfo item returns a logical error without caching it', function (): void {
+it('returns and caches fallback track data when a batch track.getinfo item returns a logical error', function (): void {
     Http::fake([
         'ws.audioscrobbler.com/2.0/*' => function (Request $request) {
             return match ($request['track']) {
@@ -285,27 +285,33 @@ it('throws LastFmApiException when a batch track.getinfo item returns a logical 
     ]);
 
     $client = new LastFmClient;
+    $validCacheKey = LastFmClient::cacheKey('track.getinfo', [
+        'artist' => 'Radiohead',
+        'track' => 'Creep',
+    ]);
     $failedCacheKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Missing Track',
     ]);
 
-    try {
-        $client->getTrackInfoBatch([
-            "Radiohead\0Creep" => ['artist' => 'Radiohead', 'track' => 'Creep'],
-            "Radiohead\0Missing Track" => ['artist' => 'Radiohead', 'track' => 'Missing Track'],
-        ]);
-        $this->fail('Expected LastFmApiException was not thrown.');
-    } catch (LastFmApiException $exception) {
-        expect($exception->method)->toBe('track.getinfo')
-            ->and($exception->apiErrorCode)->toBe(8)
-            ->and($exception->params)->not->toHaveKey('api_key');
-    }
+    $results = $client->getTrackInfoBatch([
+        "Radiohead\0Creep" => ['artist' => 'Radiohead', 'track' => 'Creep'],
+        "Radiohead\0Missing Track" => ['artist' => 'Radiohead', 'track' => 'Missing Track'],
+    ]);
 
-    expect(Cache::has($failedCacheKey))->toBeFalse();
+    expect($results)->toHaveCount(2)
+        ->and($results["Radiohead\0Creep"]['album']['title'])->toBe('Pablo Honey')
+        ->and($results["Radiohead\0Missing Track"])->toBe([
+            'name' => 'Missing Track',
+            'artist' => [
+                'name' => 'Radiohead',
+            ],
+        ])
+        ->and(Cache::has($validCacheKey))->toBeTrue()
+        ->and(Cache::has($failedCacheKey))->toBeTrue();
 });
 
-it('ignores error 6 track not found in getTrackInfoBatch without caching it and returns remaining valid tracks', function (): void {
+it('returns and caches fallback track data on error 6 track not found in getTrackInfoBatch', function (): void {
     Http::fake([
         'ws.audioscrobbler.com/2.0/*' => function (Request $request) {
             return match ($request['track']) {
@@ -334,15 +340,19 @@ it('ignores error 6 track not found in getTrackInfoBatch without caching it and 
         "Radiohead\0Creep" => ['artist' => 'Radiohead', 'track' => 'Creep'],
     ]);
 
-    expect($results)->toHaveCount(1)
-        ->and($results)->toHaveKey("Radiohead\0Creep")
-        ->and($results)->not->toHaveKey("Radiohead\0Nonexistent Song")
+    expect($results)->toHaveCount(2)
         ->and($results["Radiohead\0Creep"]['album']['title'])->toBe('Pablo Honey')
+        ->and($results["Radiohead\0Nonexistent Song"])->toBe([
+            'name' => 'Nonexistent Song',
+            'artist' => [
+                'name' => 'Radiohead',
+            ],
+        ])
         ->and(Cache::has($validCacheKey))->toBeTrue()
-        ->and(Cache::has($missingCacheKey))->toBeFalse();
+        ->and(Cache::has($missingCacheKey))->toBeTrue();
 });
 
-it('still throws LastFmApiException in getTrackInfoBatch on non-6 error codes such as rate limit 29', function (): void {
+it('returns and caches fallback track data in getTrackInfoBatch on rate limit error 29', function (): void {
     Http::fake([
         'ws.audioscrobbler.com/2.0/*' => function (Request $request) {
             return match ($request['track']) {
@@ -357,22 +367,28 @@ it('still throws LastFmApiException in getTrackInfoBatch on non-6 error codes su
     ]);
 
     $client = new LastFmClient;
+    $validCacheKey = LastFmClient::cacheKey('track.getinfo', [
+        'artist' => 'Radiohead',
+        'track' => 'Creep',
+    ]);
     $rateLimitedCacheKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Rate Limited Track',
     ]);
 
-    try {
-        $client->getTrackInfoBatch([
-            "Radiohead\0Creep" => ['artist' => 'Radiohead', 'track' => 'Creep'],
-            "Radiohead\0Rate Limited Track" => ['artist' => 'Radiohead', 'track' => 'Rate Limited Track'],
-        ]);
-        $this->fail('Expected LastFmApiException was not thrown.');
-    } catch (LastFmApiException $exception) {
-        expect($exception->method)->toBe('track.getinfo')
-            ->and($exception->apiErrorCode)->toBe(29)
-            ->and($exception->params)->not->toHaveKey('api_key');
-    }
+    $results = $client->getTrackInfoBatch([
+        "Radiohead\0Creep" => ['artist' => 'Radiohead', 'track' => 'Creep'],
+        "Radiohead\0Rate Limited Track" => ['artist' => 'Radiohead', 'track' => 'Rate Limited Track'],
+    ]);
 
-    expect(Cache::has($rateLimitedCacheKey))->toBeFalse();
+    expect($results)->toHaveCount(2)
+        ->and($results["Radiohead\0Creep"]['album']['title'])->toBe('Pablo Honey')
+        ->and($results["Radiohead\0Rate Limited Track"])->toBe([
+            'name' => 'Rate Limited Track',
+            'artist' => [
+                'name' => 'Radiohead',
+            ],
+        ])
+        ->and(Cache::has($validCacheKey))->toBeTrue()
+        ->and(Cache::has($rateLimitedCacheKey))->toBeTrue();
 });

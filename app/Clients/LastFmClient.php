@@ -7,8 +7,6 @@ namespace App\Clients;
 use const JSON_THROW_ON_ERROR;
 
 use App\Exceptions\LastFmApiException;
-use Deprecated;
-use Exception;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Pool;
@@ -32,8 +30,6 @@ use function is_string;
 use function json_encode;
 use function ksort;
 use function max;
-use function md5;
-use function serialize;
 use function sprintf;
 
 final class LastFmClient
@@ -56,7 +52,6 @@ final class LastFmClient
     /**
      * @var array<int, array{method: string, params: array<string, mixed>}>
      */
-    private static array $legacyCallLog = [];
 
     public function __construct()
     {
@@ -437,16 +432,12 @@ final class LastFmClient
                     try {
                         $data = $this->parseResponse($response, $method, $item['params'], $dataKey);
                     } catch (LastFmApiException $exception) {
-
-                        $originalKey = $item['keys'][0] ?? '';
-                        if($originalKey){
-                            $response = [];
-                            $response[$originalKey] ??= [];
-                            $response[$originalKey]['artist'] = [];
-                            $response[$originalKey]['name'] = $item['params']['track'];
-                            $response[$originalKey]['artist']['name'] = $item['params']['artist'];
-                        }
-                        continue;
+                        $data = [
+                            'name' => $item['params']['track'] ?? '',
+                            'artist' => [
+                                'name' => $item['params']['artist'] ?? '',
+                            ],
+                        ];
                     }
 
                     if ($cache) {
