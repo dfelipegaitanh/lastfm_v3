@@ -115,13 +115,14 @@ final class TrackMetadataResolver
      */
     private function resolveFromApi(array $unresolved): void
     {
-        /** @var array<string, array{artist: string, track: string}> $pairs */
+        /** @var array<string, array{artist: string, track: string, autocorrect: int}> $pairs */
         $pairs = [];
 
         foreach ($unresolved as $key => $entry) {
             $pairs[$key] = [
                 'artist' => $entry->artist,
                 'track' => $entry->track,
+                'autocorrect' => 1,
             ];
         }
 

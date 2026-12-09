@@ -11,11 +11,11 @@ use App\Data\LastFm\SyncTelemetrySnapshotData;
 use App\Data\LastFm\WeekSyncResultData;
 use App\Data\LastFm\WeekSyncStatus;
 use App\Models\LastFmChart;
+use App\Traits\Commands\LastFmTrait;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-use function is_numeric;
 use function is_string;
 use function mb_trim;
 use function sprintf;
@@ -24,6 +24,8 @@ use function sprintf;
 #[Description('Sync weekly charts from Last.fm')]
 final class SyncWeeklyCharts extends Command
 {
+    use LastFmTrait;
+
     public function handle(SyncUserWeeklyChartsAction $syncAction, LastFmClient $client): int
     {
         $user = $this->getUser($client);
@@ -34,16 +36,8 @@ final class SyncWeeklyCharts extends Command
             return self::FAILURE;
         }
 
-        $limitOption = $this->option('limit');
-        $rawLimit = $limitOption !== null ? $limitOption : config('services.lastfm.top_songs');
+        $limit = $this->getLimit('services.lastfm.top_songs');
 
-        if (! is_numeric($rawLimit) || (int) $rawLimit <= 0) {
-            $this->error('El límite debe ser mayor a 0');
-
-            return self::FAILURE;
-        }
-
-        $limit = (int) $rawLimit;
         $showLogs = (bool) config('services.lastfm.show_logs', false);
 
         $this->info('Sincronizando Last.fm para el usuario: '.$user);
@@ -78,15 +72,6 @@ final class SyncWeeklyCharts extends Command
     private function chartPeriod(LastFmChart $chart): string
     {
         return sprintf('%s - %s', $chart->from->format('Y-m-d'), $chart->to->format('Y-m-d'));
-    }
-
-    private function getUser(LastFmClient $client): ?string
-    {
-        $userArgument = $this->argument('user');
-
-        return is_string($userArgument) && mb_trim($userArgument) !== ''
-        ? mb_trim($userArgument)
-        : $client->getDefaultUser();
     }
 
     private function renderEmptyWeek(string $period): void
