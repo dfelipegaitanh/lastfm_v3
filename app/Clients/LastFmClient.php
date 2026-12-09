@@ -147,7 +147,7 @@ final class LastFmClient
     }
 
     /**
-     * @param  array<string, array{artist: string, track: string}>  $pairs
+     * @param  array<string, array{artist: string, track: string, autocorrect?: int}>  $pairs
      * @return array<string, array<mixed>>
      */
     public function getTrackInfoBatch(array $pairs, int $concurrency = 10): array
@@ -158,6 +158,7 @@ final class LastFmClient
             dataKey: 'track',
             cache: true,
             concurrency: $concurrency,
+            ignoreNotFound: true,
         );
     }
 
@@ -495,6 +496,7 @@ final class LastFmClient
         ?string $dataKey = null,
         bool $cache = true,
         int $concurrency = 10,
+        bool $ignoreNotFound = false,
     ): array {
         if ($paramSets === []) {
             return [];
@@ -577,7 +579,15 @@ final class LastFmClient
                         );
                     }
 
-                    $data = $this->parseResponse($response, $method, $item['params'], $dataKey);
+                    try {
+                        $data = $this->parseResponse($response, $method, $item['params'], $dataKey);
+                    } catch (LastFmApiException $exception) {
+                        if ($ignoreNotFound && $exception->apiErrorCode === 6) {
+                            continue;
+                        }
+
+                        throw $exception;
+                    }
 
                     if ($cache) {
                         Cache::forever($cacheKey, $data);
