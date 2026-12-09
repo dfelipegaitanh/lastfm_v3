@@ -6,6 +6,8 @@ namespace App\Traits\Commands;
 
 use App\Clients\LastFmClient;
 
+use function is_string;
+
 trait LastFmTrait
 {
     public function getLimit(string $default = 'services.lastfm.top_songs'): int

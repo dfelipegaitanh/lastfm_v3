@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Actions\LastFm\SyncUserChartsByMonthAction;
 use App\Clients\LastFmClient;
 use App\Traits\Commands\LastFmTrait;
 use Illuminate\Console\Attributes\Description;
@@ -16,13 +17,20 @@ final class SyncChatsByMonth extends Command
 {
     use LastFmTrait;
 
-    public function handle(LastFmClient $client): void
+    public function handle(SyncUserChartsByMonthAction $syncAction, LastFmClient $client): void
     {
         $user = $this->getUser($client);
 
         $limit = $this->getLimit('services.lastfm.top_songs_by_month');
 
-        dd($user, $limit);
-        $this->info('Syncing last.fm chats by month');
+        $showLogs = (bool) config('services.lastfm.show_logs', false);
+
+        $this->info('Sincronizando Last.fm para el usuario: '.$user);
+
+        $summary = null; // $this->getSummary($syncAction, $user, $limit, $showLogs);
+
+        dump($limit, $syncAction, $showLogs, $summary);
+
+        // $this->info('Usuario registrado desde: '.$summary->registeredAt);
     }
 }

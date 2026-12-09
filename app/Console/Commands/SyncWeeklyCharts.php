@@ -45,9 +45,7 @@ final class SyncWeeklyCharts extends Command
         $summary = $syncAction->execute(
             user: $user,
             limit: $limit,
-            onWeekProcessed: function (WeekSyncResultData $result): void {
-                $this->renderWeekResult($result);
-            },
+            onWeekProcessed: $this->renderWeekResult(...),
             trackDbQueries: $showLogs,
         );
 
