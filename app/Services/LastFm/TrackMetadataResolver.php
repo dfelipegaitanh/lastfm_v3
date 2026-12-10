@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Services\LastFm;
 
 use App\Clients\LastFmClient;
-use App\Data\LastFm\EnrichedWeeklyTrackData;
+use App\Data\LastFm\ChartTrackEntryData;
+use App\Data\LastFm\EnrichedChartTrackData;
 use App\Data\LastFm\TrackMetadataData;
-use App\Data\LastFm\WeeklyTrackEntryData;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -30,8 +30,8 @@ final class TrackMetadataResolver
     ) {}
 
     /**
-     * @param  Collection<int, WeeklyTrackEntryData>  $entries
-     * @return Collection<int, EnrichedWeeklyTrackData>
+     * @param  Collection<int, ChartTrackEntryData>  $entries
+     * @return Collection<int, EnrichedChartTrackData>
      */
     public function resolveBatch(Collection $entries): Collection
     {
@@ -39,7 +39,7 @@ final class TrackMetadataResolver
             return new Collection;
         }
 
-        /** @var array<string, WeeklyTrackEntryData> $unresolved */
+        /** @var array<string, ChartTrackEntryData> $unresolved */
         $unresolved = [];
 
         foreach ($entries as $entry) {
@@ -67,7 +67,7 @@ final class TrackMetadataResolver
         }
 
         return $entries
-            ->map(fn (WeeklyTrackEntryData $entry): EnrichedWeeklyTrackData => new EnrichedWeeklyTrackData(
+            ->map(fn (ChartTrackEntryData $entry): EnrichedChartTrackData => new EnrichedChartTrackData(
                 entry: $entry,
                 metadata: $this->memoryCache[$entry->lookupKey()] ?? TrackMetadataData::unknown(),
             ))
@@ -77,7 +77,7 @@ final class TrackMetadataResolver
     private function getArtistNames(array $chunk): array
     {
         return array_values(array_unique(array_map(
-            static fn (WeeklyTrackEntryData $entry): string => $entry->artist,
+            static fn (ChartTrackEntryData $entry): string => $entry->artist,
             $chunk,
         )));
     }
@@ -85,7 +85,7 @@ final class TrackMetadataResolver
     private function getTrackNames(array $chunk): array
     {
         return array_values(array_unique(array_map(
-            static fn (WeeklyTrackEntryData $entry): string => $entry->track,
+            static fn (ChartTrackEntryData $entry): string => $entry->track,
             $chunk,
         )));
     }
@@ -111,7 +111,7 @@ final class TrackMetadataResolver
     }
 
     /**
-     * @param  array<string, WeeklyTrackEntryData>  $unresolved
+     * @param  array<string, ChartTrackEntryData>  $unresolved
      */
     private function resolveFromApi(array $unresolved): void
     {
@@ -134,8 +134,8 @@ final class TrackMetadataResolver
     }
 
     /**
-     * @param  array<string, WeeklyTrackEntryData>  $unresolved
-     * @return array<string, WeeklyTrackEntryData>
+     * @param  array<string, ChartTrackEntryData>  $unresolved
+     * @return array<string, ChartTrackEntryData>
      */
     private function resolveFromLocalCatalog(array $unresolved): array
     {

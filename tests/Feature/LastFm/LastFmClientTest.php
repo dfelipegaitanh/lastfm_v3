@@ -3,10 +3,10 @@
 declare(strict_types=1);
 
 use App\Clients\LastFmClient;
+use App\Data\LastFm\ChartTrackEntryData;
 use App\Data\LastFm\ChartWindowData;
-use App\Data\LastFm\LastFmUserProfileData;
 use App\Data\LastFm\TrackMetadataData;
-use App\Data\LastFm\WeeklyTrackEntryData;
+use App\Data\LastFm\UserProfileData;
 use App\Exceptions\LastFmApiException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Collection;
@@ -110,17 +110,17 @@ it('fetches raw user info and unfiltered weekly track lists supporting single-ob
     $tracks = $client->getWeeklyTrackList('testuser', 1704067200, 1704672000);
     $singleTrack = $client->getWeeklyTrackList('testuser', 1704672000, 1705276800);
 
-    expect($profile)->toBeInstanceOf(LastFmUserProfileData::class)
+    expect($profile)->toBeInstanceOf(UserProfileData::class)
         ->and($profile->username)->toBe('testuser')
         ->and($profile->registeredAt)->toBe(1704067200)
         ->and($tracks)->toBeInstanceOf(Collection::class)
         ->and($tracks)->toHaveCount(3)
-        ->and($tracks[0])->toBeInstanceOf(WeeklyTrackEntryData::class)
+        ->and($tracks[0])->toBeInstanceOf(ChartTrackEntryData::class)
         ->and($tracks[0]->track)->toBe('Creep')
         ->and($tracks[2]->track)->toBe('Hyperballad')
         ->and($singleTrack)->toBeInstanceOf(Collection::class)
         ->and($singleTrack)->toHaveCount(1)
-        ->and($singleTrack[0])->toBeInstanceOf(WeeklyTrackEntryData::class)
+        ->and($singleTrack[0])->toBeInstanceOf(ChartTrackEntryData::class)
         ->and($singleTrack[0]->track)->toBe('Creep');
 });
 
@@ -149,7 +149,7 @@ it('throws LastFmApiException on HTTP 200 Last.fm logical errors without caching
     // Subsequent call must still perform HTTP and succeed once API recovers.
     $recovered = $client->getUserInfo('ghostuser');
 
-    expect($recovered)->toBeInstanceOf(LastFmUserProfileData::class)
+    expect($recovered)->toBeInstanceOf(UserProfileData::class)
         ->and($recovered->username)->toBe('testuser');
     Http::assertSentCount(2);
 });
@@ -187,7 +187,7 @@ it('does not throw TypeError on construction when api_key is missing and throws 
 
     $client = new LastFmClient;
 
-    expect(fn (): LastFmUserProfileData => $client->getUserInfo('testuser'))
+    expect(fn (): UserProfileData => $client->getUserInfo('testuser'))
         ->toThrow(LastFmApiException::class);
 
     LastFmTestHelper::configure(['key' => '']);

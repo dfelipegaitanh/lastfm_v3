@@ -5,9 +5,9 @@ declare(strict_types=1);
 use App\Actions\LastFm\DiscoverWeeklyChartsAction;
 use App\Actions\LastFm\SyncUserWeeklyChartsAction;
 use App\Clients\LastFmClient;
+use App\Data\LastFm\ChartSyncResultData;
 use App\Data\LastFm\SyncRunSummaryData;
-use App\Data\LastFm\WeekSyncResultData;
-use App\Data\LastFm\WeekSyncStatus;
+use App\Enums\LastFm\ChartSyncStatus;
 use App\Models\LastFmChart;
 use App\Models\LastFmTrackPlaycounts;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -61,13 +61,13 @@ it('orchestrates weekly sync decoupled from CLI with accurate statuses, callback
     $client = new LastFmClient;
     $action = new SyncUserWeeklyChartsAction($client, new DiscoverWeeklyChartsAction($client));
 
-    /** @var array<int, WeekSyncResultData> $events */
+    /** @var array<int, ChartSyncResultData> $events */
     $events = [];
 
     $summary = $action->execute(
         user: 'testuser',
         limit: 2,
-        onWeekProcessed: function (WeekSyncResultData $result) use (&$events): void {
+        onWeekProcessed: function (ChartSyncResultData $result) use (&$events): void {
             $events[] = $result;
         },
         trackDbQueries: true,
@@ -77,7 +77,7 @@ it('orchestrates weekly sync decoupled from CLI with accurate statuses, callback
         ->and($summary->user)->toBe('testuser')
         ->and($summary->limit)->toBe(2)
         ->and($summary->registeredAt)->toBe(1704067200)
-        ->and($summary->totalWeeks)->toBe(3)
+        ->and($summary->totalCharts)->toBe(3)
         ->and($summary->syncedCount)->toBe(1)
         ->and($summary->skippedCount)->toBe(1)
         ->and($summary->emptyCount)->toBe(1)
@@ -87,10 +87,10 @@ it('orchestrates weekly sync decoupled from CLI with accurate statuses, callback
         ->and($summary->telemetry->dbQueries)->toBeGreaterThan(0)
         ->and($summary->telemetry->dbQueriesByType)->not->toBeEmpty()
         ->and($events)->toHaveCount(3)
-        ->and($events[0]->status)->toBe(WeekSyncStatus::Synced)
+        ->and($events[0]->status)->toBe(ChartSyncStatus::Synced)
         ->and($events[0]->tracks)->toHaveCount(2)
-        ->and($events[1]->status)->toBe(WeekSyncStatus::AlreadySynced)
-        ->and($events[2]->status)->toBe(WeekSyncStatus::Empty)
+        ->and($events[1]->status)->toBe(ChartSyncStatus::AlreadySynced)
+        ->and($events[2]->status)->toBe(ChartSyncStatus::Empty)
         ->and($events[2]->chart->fresh()->synced)->toBeTrue();
 
     // Ensure stopped telemetry listener does not alter the immutable snapshot after execution.
@@ -123,13 +123,13 @@ it('recovers from per-week API failures, logs errors, and continues processing r
     $client = new LastFmClient;
     $action = new SyncUserWeeklyChartsAction($client, new DiscoverWeeklyChartsAction($client));
 
-    /** @var array<int, WeekSyncResultData> $events */
+    /** @var array<int, ChartSyncResultData> $events */
     $events = [];
 
     $summary = $action->execute(
         user: 'testuser',
         limit: 1,
-        onWeekProcessed: function (WeekSyncResultData $result) use (&$events): void {
+        onWeekProcessed: function (ChartSyncResultData $result) use (&$events): void {
             $events[] = $result;
         },
         trackDbQueries: false,
@@ -137,15 +137,15 @@ it('recovers from per-week API failures, logs errors, and continues processing r
 
     Log::shouldHaveReceived('error')->once();
 
-    expect($summary->totalWeeks)->toBe(2)
+    expect($summary->totalCharts)->toBe(2)
         ->and($summary->failedCount)->toBe(1)
         ->and($summary->syncedCount)->toBe(1)
         ->and($summary->telemetry->dbQueries)->toBe(0)
         ->and($events)->toHaveCount(2)
-        ->and($events[0]->status)->toBe(WeekSyncStatus::Failed)
+        ->and($events[0]->status)->toBe(ChartSyncStatus::Failed)
         ->and($events[0]->errorMessage)->not->toBeNull()
         ->and($events[0]->chart->fresh()->synced)->toBeFalse()
-        ->and($events[1]->status)->toBe(WeekSyncStatus::Synced)
+        ->and($events[1]->status)->toBe(ChartSyncStatus::Synced)
         ->and($events[1]->chart->fresh()->synced)->toBeTrue()
         ->and(LastFmTrackPlaycounts::query()->count())->toBe(1);
 });
@@ -202,13 +202,13 @@ it('filters weekly track entries strictly by rank between 1 and limit, excluding
     $client = new LastFmClient;
     $action = new SyncUserWeeklyChartsAction($client, new DiscoverWeeklyChartsAction($client));
 
-    /** @var array<int, WeekSyncResultData> $events */
+    /** @var array<int, ChartSyncResultData> $events */
     $events = [];
 
     $summary = $action->execute(
         user: 'testuser',
         limit: 2,
-        onWeekProcessed: function (WeekSyncResultData $result) use (&$events): void {
+        onWeekProcessed: function (ChartSyncResultData $result) use (&$events): void {
             $events[] = $result;
         },
     );

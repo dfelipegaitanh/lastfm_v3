@@ -6,10 +6,10 @@ namespace App\Console\Commands;
 
 use App\Actions\LastFm\SyncUserWeeklyChartsAction;
 use App\Clients\LastFmClient;
-use App\Data\LastFm\EnrichedWeeklyTrackData;
+use App\Data\LastFm\ChartSyncResultData;
+use App\Data\LastFm\EnrichedChartTrackData;
 use App\Data\LastFm\SyncTelemetrySnapshotData;
-use App\Data\LastFm\WeekSyncResultData;
-use App\Data\LastFm\WeekSyncStatus;
+use App\Enums\LastFm\ChartSyncStatus;
 use App\Models\LastFmChart;
 use App\Traits\Commands\LastFmTrait;
 use Illuminate\Console\Attributes\Description;
@@ -52,7 +52,7 @@ final class SyncWeeklyCharts extends Command
         $this->info('Usuario registrado desde: '.$summary->registeredAt);
         $this->info(sprintf(
             'Resumen: %d semanas (%d sincronizadas, %d omitidas, %d vacías, %d fallidas)',
-            $summary->totalWeeks,
+            $summary->totalCharts,
             $summary->syncedCount,
             $summary->skippedCount,
             $summary->emptyCount,
@@ -89,7 +89,7 @@ final class SyncWeeklyCharts extends Command
         $this->newLine();
     }
 
-    private function renderSyncedWeek(WeekSyncResultData $result, string $period): void
+    private function renderSyncedWeek(ChartSyncResultData $result, string $period): void
     {
         $this->newLine();
         $this->warn(sprintf('Semana # %s: %s. Songs %d', $result->chart->id, $period, $result->tracks->count()));
@@ -97,7 +97,12 @@ final class SyncWeeklyCharts extends Command
         $this->table(
             ['Artist', 'Album', 'Track', 'Playcount'],
             $result->tracks->map(
-                static fn (EnrichedWeeklyTrackData $track): array => $track->toTableRow(),
+                static fn (EnrichedChartTrackData $track): array => [
+                    'artist' => $track->entry->artist,
+                    'album' => $track->metadata->album,
+                    'track' => $track->entry->track,
+                    'playcount' => $track->entry->playcount,
+                ],
             )->all(),
             'borderless',
         );
@@ -139,15 +144,15 @@ final class SyncWeeklyCharts extends Command
         $this->newLine();
     }
 
-    private function renderWeekResult(WeekSyncResultData $result): void
+    private function renderWeekResult(ChartSyncResultData $result): void
     {
         $period = $this->chartPeriod($result->chart);
 
         match ($result->status) {
-            WeekSyncStatus::AlreadySynced => $this->info('Semana ya sincronizada: '.$period),
-            WeekSyncStatus::Empty => $this->renderEmptyWeek($period),
-            WeekSyncStatus::Failed => $this->renderFailedWeek($period, $result->errorMessage),
-            WeekSyncStatus::Synced => $this->renderSyncedWeek($result, $period),
+            ChartSyncStatus::AlreadySynced => $this->info('Semana ya sincronizada: '.$period),
+            ChartSyncStatus::Empty => $this->renderEmptyWeek($period),
+            ChartSyncStatus::Failed => $this->renderFailedWeek($period, $result->errorMessage),
+            ChartSyncStatus::Synced => $this->renderSyncedWeek($result, $period),
         };
     }
 }

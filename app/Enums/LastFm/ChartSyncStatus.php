@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace App\Data\LastFm;
+namespace App\Enums\LastFm;
 
-enum WeekSyncStatus: string
+enum ChartSyncStatus: string
 {
     case AlreadySynced = 'already_synced';
     case Empty = 'empty';

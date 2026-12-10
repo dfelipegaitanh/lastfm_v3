@@ -12,7 +12,7 @@ flowchart LR
         A["SyncWeeklyCharts\n(CLI + validación)"] --> B["SyncUserWeeklyChartsAction\n(orquestador desacoplado)"]
         B --> C["DiscoverWeeklyChartsAction\n(user.getinfo + chartlist sin caché)"]
         B --> D["TrackMetadataResolver (3 niveles)\n1. Memoria corrida\n2. Batch SELECT BD local\n3. Http::pool() solo misses"]
-        D --> E["WeeklyChartCatalogWriter\n(DB::transaction O(1) bulk\ninsertOrIgnore + upsert + synced)"]
+        D --> E["ChartCatalogWriter\n(DB::transaction O(1) bulk\ninsertOrIgnore + upsert + synced)"]
     end
 ```
 
@@ -25,10 +25,10 @@ flowchart LR
 | **Comando Artisan** | `app/Console/Commands/SyncWeeklyCharts.php` (`lastfm:sync-weekly`) | Entrada CLI, validación de parámetros y renderizado |
 | **Descubrimiento de semanas** | `app/Actions/LastFm/DiscoverWeeklyChartsAction.php` | Obtiene perfil + ventanas semanales filtradas por registro |
 | **Orquestación del lote** | `app/Actions/LastFm/SyncUserWeeklyChartsAction.php` | Ejecuta corrida por semana desacoplada de CLI |
-| **Resolución de metadatos** | `LastFmClient::fetchWeeklyTrackEntries()` + `app/Services/LastFm/TrackMetadataResolver.php` | DTOs tipados + resolución en 3 niveles |
-| **Persistencia en BD** | `app/Services/LastFm/WeeklyChartCatalogWriter.php` | Escritura bulk `O(1)` dentro de `DB::transaction()` |
+| **Resistencia / Resolución** | `LastFmClient::getWeeklyTrackList()` + `app/Services/LastFm/TrackMetadataResolver.php` | DTOs tipados + resolución en 3 niveles |
+| **Persistencia en BD** | `app/Services/LastFm/ChartCatalogWriter.php` | Escritura bulk `O(1)` dentro de `DB::transaction()` |
 | **Telemetría (API + SQL)** | `app/Services/LastFm/LastFmSyncTelemetry.php` + contadores por instancia en `LastFmClient` | Cero estado `static` |
-| **Contrato de datos** | 9 DTOs `final readonly` + `WeekSyncStatus` enum en `app/Data/LastFm/` | Tipado estricto PHP 8.3+ |
+| **Contrato de datos** | 8 DTOs `final readonly` en `app/Data/LastFm/` + `ChartSyncStatus` enum en `app/Enums/LastFm/` | Tipado estricto PHP 8.3+ |
 | **Errores de API** | `app/Exceptions/LastFmApiException.php` (sin `api_key` en contexto) | Tipado + detecta error JSON en HTTP 200 |
 | **Cliente HTTP + Caché** | `app/Clients/LastFmClient.php` (`lastfm:*`) | Caché SHA-256 determinista + `Http::pool()` |
 | **Modelos y Migraciones** | 6 modelos `LastFm*` + `2026_12_04_000001_upgrade_last_fm_catalog_indexes.php` | Índices `UNIQUE` reales sin `mbid` en criterio |
@@ -41,11 +41,11 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    T["Batch de tracks de la semana\n(WeeklyTrackEntryData)"] --> L1{"¿En memoria de\nesta corrida?"}
+    T["Batch de tracks de la semana\n(ChartTrackEntryData)"] --> L1{"¿En memoria de\nesta corrida?"}
     L1 -- "Sí" --> OK["Reutiliza TrackMetadataData\n(0 SQL, 0 HTTP)"]
     L1 -- "No" --> L2{"¿Ya existe en BD\n(1 SELECT batch)?"}
     L2 -- "Sí" --> OK2["Carga album + tags de BD\ny guarda en memoria"]
-    L2 -- "No (track nuevo)" --> L3["LastFmClient::fetchTrackMetadataBatch()\n1. Chequea caché lastfm:*\n2. Solo misses van en Http::pool() paralelo"]
+    L2 -- "No (track nuevo)" --> L3["LastFmClient::getTrackInfoBatch()\n1. Chequea caché lastfm:*\n2. Solo misses van en Http::pool() paralelo"]
     L3 --> OK3["Guarda en caché lastfm:*\ny en memoria"]
 ```
 
@@ -56,7 +56,7 @@ flowchart TD
 | Área | Garantía implementada |
 | :--- | :--- |
 | **Escritura en BD** | **Set-based $O(1)$:** `insertOrIgnore` + 1 `SELECT` por entidad (`artists`, `albums`, `tracks`, `tags`), `insertOrIgnore` batch en pivot y 1 `upsert()` en playcounts. |
-| **Duplicados por `mbid`** | `WeeklyChartCatalogWriter` solo busca y deduplica por `(artist_id, name)` y `(artist_id, album_id, name)` respaldado por índices `UNIQUE` reales en BD. |
+| **Duplicados por `mbid`** | `ChartCatalogWriter` solo busca y deduplica por `(artist_id, name)` y `(artist_id, album_id, name)` respaldado por índices `UNIQUE` reales en BD. |
 | **Atomicidad** | Todo `write()` + `markAsSynced()` vive dentro de una sola `DB::transaction()`. |
 | **Sin estado `static`** | **Cero `static` mutable** en toda la capa de sync; cada corrida crea instancias limpias. |
 | **Caché `cache: false`** | Con `cache: false` (`user.getweeklychartlist`) `LastFmClient` **nunca lee ni escribe** en caché. |

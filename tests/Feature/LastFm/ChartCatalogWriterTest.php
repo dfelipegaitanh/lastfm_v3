@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-use App\Data\LastFm\EnrichedWeeklyTrackData;
+use App\Data\LastFm\ChartTrackEntryData;
+use App\Data\LastFm\EnrichedChartTrackData;
 use App\Data\LastFm\TrackMetadataData;
-use App\Data\LastFm\WeeklyTrackEntryData;
 use App\Models\LastFmAlbum;
 use App\Models\LastFmArtist;
 use App\Models\LastFmChart;
 use App\Models\LastFmTag;
 use App\Models\LastFmTrack;
 use App\Models\LastFmTrackPlaycounts;
-use App\Services\LastFm\WeeklyChartCatalogWriter;
+use App\Services\LastFm\ChartCatalogWriter;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
@@ -20,13 +20,13 @@ use Illuminate\Support\Facades\DB;
 uses(RefreshDatabase::class);
 
 /**
- * @return Collection<int, EnrichedWeeklyTrackData>
+ * @return Collection<int, EnrichedChartTrackData>
  */
 function buildSyntheticTracks(int $count): Collection
 {
-    return Collection::times($count, function (int $index): EnrichedWeeklyTrackData {
-        return new EnrichedWeeklyTrackData(
-            entry: new WeeklyTrackEntryData(
+    return Collection::times($count, function (int $index): EnrichedChartTrackData {
+        return new EnrichedChartTrackData(
+            entry: new ChartTrackEntryData(
                 artist: 'Artist '.$index,
                 artistMbid: 'artist-mbid-'.$index,
                 track: 'Track '.$index,
@@ -56,7 +56,7 @@ it('persists weekly catalog with set-based O(1) query count regardless of track 
         }
     });
 
-    $smallWriter = new WeeklyChartCatalogWriter;
+    $smallWriter = new ChartCatalogWriter;
     $active = true;
     $smallWriter->write($smallChart, buildSyntheticTracks(5));
     $active = false;
@@ -64,12 +64,12 @@ it('persists weekly catalog with set-based O(1) query count regardless of track 
 
     // Reset counts and write 20 distinct new tracks (4x volume) with a fresh writer instance.
     $queryCount = 0;
-    $largeWriter = new WeeklyChartCatalogWriter;
-    $largeTracks = Collection::times(20, function (int $index): EnrichedWeeklyTrackData {
+    $largeWriter = new ChartCatalogWriter;
+    $largeTracks = Collection::times(20, function (int $index): EnrichedChartTrackData {
         $offset = $index + 100;
 
-        return new EnrichedWeeklyTrackData(
-            entry: new WeeklyTrackEntryData(
+        return new EnrichedChartTrackData(
+            entry: new ChartTrackEntryData(
                 artist: 'Artist '.$offset,
                 artistMbid: 'artist-mbid-'.$offset,
                 track: 'Track '.$offset,
@@ -104,10 +104,10 @@ it('persists weekly catalog with set-based O(1) query count regardless of track 
 
 it('is idempotent on repeated writes and deduplicates repeated tracks within the same week', function (): void {
     $chart = LastFmChart::forChart(1704067200, 1704672000, 20, 'testuser');
-    $writer = new WeeklyChartCatalogWriter;
+    $writer = new ChartCatalogWriter;
 
-    $firstTrack = new EnrichedWeeklyTrackData(
-        entry: new WeeklyTrackEntryData(
+    $firstTrack = new EnrichedChartTrackData(
+        entry: new ChartTrackEntryData(
             artist: 'Radiohead',
             artistMbid: 'artist-1',
             track: 'Creep',
@@ -122,8 +122,8 @@ it('is idempotent on repeated writes and deduplicates repeated tracks within the
         ),
     );
 
-    $duplicateInSameWeek = new EnrichedWeeklyTrackData(
-        entry: new WeeklyTrackEntryData(
+    $duplicateInSameWeek = new EnrichedChartTrackData(
+        entry: new ChartTrackEntryData(
             artist: 'Radiohead',
             artistMbid: 'artist-1',
             track: 'Creep',
@@ -141,8 +141,8 @@ it('is idempotent on repeated writes and deduplicates repeated tracks within the
     $writer->write($chart, Collection::make([$firstTrack, $duplicateInSameWeek]));
 
     // Re-write same chart with updated playcount to verify upsert idempotency.
-    $updatedTrack = new EnrichedWeeklyTrackData(
-        entry: new WeeklyTrackEntryData(
+    $updatedTrack = new EnrichedChartTrackData(
+        entry: new ChartTrackEntryData(
             artist: 'Radiohead',
             artistMbid: 'artist-1',
             track: 'Creep',
@@ -175,10 +175,10 @@ it('creates zero duplicate albums or tracks when mbid changes across weeks', fun
     $weekOne = LastFmChart::forChart(1704067200, 1704672000, 20, 'testuser');
     $weekTwo = LastFmChart::forChart(1704672000, 1705276800, 20, 'testuser');
 
-    $writerOne = new WeeklyChartCatalogWriter;
+    $writerOne = new ChartCatalogWriter;
     $writerOne->write($weekOne, Collection::make([
-        new EnrichedWeeklyTrackData(
-            entry: new WeeklyTrackEntryData(
+        new EnrichedChartTrackData(
+            entry: new ChartTrackEntryData(
                 artist: 'Radiohead',
                 artistMbid: 'artist-mbid-first',
                 track: 'Creep',
@@ -195,10 +195,10 @@ it('creates zero duplicate albums or tracks when mbid changes across weeks', fun
     ]));
 
     // Fresh writer instance with completely different mbids for the exact same artist/album/track.
-    $writerTwo = new WeeklyChartCatalogWriter;
+    $writerTwo = new ChartCatalogWriter;
     $writerTwo->write($weekTwo, Collection::make([
-        new EnrichedWeeklyTrackData(
-            entry: new WeeklyTrackEntryData(
+        new EnrichedChartTrackData(
+            entry: new ChartTrackEntryData(
                 artist: 'Radiohead',
                 artistMbid: 'artist-mbid-second',
                 track: 'Creep',
@@ -226,7 +226,7 @@ it('rolls back all catalog writes and leaves chart unsynced when an error occurs
     // Inject a deterministic SQLite failure during playcounts insert to verify atomic transaction rollback.
     DB::statement("CREATE TRIGGER fail_playcounts_insert BEFORE INSERT ON last_fm_track_playcounts BEGIN SELECT RAISE(ABORT, 'simulated playcount failure'); END");
 
-    $writer = new WeeklyChartCatalogWriter;
+    $writer = new ChartCatalogWriter;
 
     try {
         expect(fn () => $writer->write($chart, buildSyntheticTracks(3)))
@@ -245,12 +245,12 @@ it('rolls back all catalog writes and leaves chart unsynced when an error occurs
 });
 
 it('has zero static mutable properties and suffers no cross-instance leakage', function (): void {
-    $reflection = new ReflectionClass(WeeklyChartCatalogWriter::class);
+    $reflection = new ReflectionClass(ChartCatalogWriter::class);
 
     expect($reflection->getStaticProperties())->toBeEmpty();
 
     $firstChart = LastFmChart::forChart(1704067200, 1704672000, 20, 'alice');
-    $firstWriter = new WeeklyChartCatalogWriter;
+    $firstWriter = new ChartCatalogWriter;
     $firstWriter->write($firstChart, buildSyntheticTracks(2));
 
     // Wipe catalog tables to simulate a fresh DB state between runs.
@@ -262,7 +262,7 @@ it('has zero static mutable properties and suffers no cross-instance leakage', f
     DB::table('last_fm_tags')->delete();
 
     $secondChart = LastFmChart::forChart(1704672000, 1705276800, 20, 'alice');
-    $secondWriter = new WeeklyChartCatalogWriter;
+    $secondWriter = new ChartCatalogWriter;
     $secondWriter->write($secondChart, buildSyntheticTracks(2));
 
     expect($secondChart->fresh()->synced)->toBeTrue()
@@ -273,11 +273,11 @@ it('resolves numeric-string names and case variants without undefined array key 
     $firstChart = LastFmChart::forChart(1704067200, 1704672000, 20, 'testuser');
     $secondChart = LastFmChart::forChart(1704672000, 1705276800, 20, 'testuser');
 
-    $writer = new WeeklyChartCatalogWriter;
+    $writer = new ChartCatalogWriter;
 
     $writer->write($firstChart, Collection::make([
-        new EnrichedWeeklyTrackData(
-            entry: new WeeklyTrackEntryData(
+        new EnrichedChartTrackData(
+            entry: new ChartTrackEntryData(
                 artist: '5',
                 artistMbid: 'artist-5',
                 track: '5',
@@ -294,10 +294,10 @@ it('resolves numeric-string names and case variants without undefined array key 
     ]));
 
     // Fresh writer instance with case variants of existing catalog records.
-    $freshWriter = new WeeklyChartCatalogWriter;
+    $freshWriter = new ChartCatalogWriter;
     $freshWriter->write($secondChart, Collection::make([
-        new EnrichedWeeklyTrackData(
-            entry: new WeeklyTrackEntryData(
+        new EnrichedChartTrackData(
+            entry: new ChartTrackEntryData(
                 artist: '5',
                 artistMbid: 'artist-5',
                 track: '5',
@@ -311,8 +311,8 @@ it('resolves numeric-string names and case variants without undefined array key 
                 tags: ['5', 'electronic'],
             ),
         ),
-        new EnrichedWeeklyTrackData(
-            entry: new WeeklyTrackEntryData(
+        new EnrichedChartTrackData(
+            entry: new ChartTrackEntryData(
                 artist: 'Radiohead',
                 artistMbid: 'artist-rh',
                 track: 'Creep',
@@ -326,8 +326,8 @@ it('resolves numeric-string names and case variants without undefined array key 
                 tags: ['Rock'],
             ),
         ),
-        new EnrichedWeeklyTrackData(
-            entry: new WeeklyTrackEntryData(
+        new EnrichedChartTrackData(
+            entry: new ChartTrackEntryData(
                 artist: 'radiohead',
                 artistMbid: 'artist-rh',
                 track: 'creep',

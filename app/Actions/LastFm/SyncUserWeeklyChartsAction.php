@@ -5,16 +5,16 @@ declare(strict_types=1);
 namespace App\Actions\LastFm;
 
 use App\Clients\LastFmClient;
+use App\Data\LastFm\ChartSyncResultData;
+use App\Data\LastFm\ChartTrackEntryData;
 use App\Data\LastFm\ChartWindowData;
-use App\Data\LastFm\EnrichedWeeklyTrackData;
+use App\Data\LastFm\EnrichedChartTrackData;
 use App\Data\LastFm\SyncRunSummaryData;
-use App\Data\LastFm\WeeklyTrackEntryData;
-use App\Data\LastFm\WeekSyncResultData;
-use App\Data\LastFm\WeekSyncStatus;
+use App\Enums\LastFm\ChartSyncStatus;
 use App\Models\LastFmChart;
+use App\Services\LastFm\ChartCatalogWriter;
 use App\Services\LastFm\LastFmSyncTelemetry;
 use App\Services\LastFm\TrackMetadataResolver;
-use App\Services\LastFm\WeeklyChartCatalogWriter;
 use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -30,7 +30,7 @@ final class SyncUserWeeklyChartsAction
     ) {}
 
     /**
-     * @param  ?Closure(WeekSyncResultData): void  $onWeekProcessed
+     * @param  ?Closure(ChartSyncResultData): void  $onWeekProcessed
      */
     public function execute(
         string $user,
@@ -40,13 +40,13 @@ final class SyncUserWeeklyChartsAction
     ): SyncRunSummaryData {
         $telemetry = new LastFmSyncTelemetry($this->client);
         $metadataResolver = new TrackMetadataResolver($this->client);
-        $catalogWriter = new WeeklyChartCatalogWriter;
+        $catalogWriter = new ChartCatalogWriter;
 
         $startedAt = microtime(true);
         $telemetry->start($trackDbQueries);
 
         $registeredAt = 0;
-        $totalWeeks = 0;
+        $totalCharts = 0;
         $syncedCount = 0;
         $skippedCount = 0;
         $emptyCount = 0;
@@ -55,7 +55,7 @@ final class SyncUserWeeklyChartsAction
         try {
             $discovered = $this->discoverCharts->execute($user);
             $registeredAt = $discovered->profile->registeredAt;
-            $totalWeeks = $discovered->windows->count();
+            $totalCharts = $discovered->windows->count();
             $existingCharts = $this->getExistingCharts($user, $limit);
 
             foreach ($discovered->windows as $window) {
@@ -77,16 +77,17 @@ final class SyncUserWeeklyChartsAction
                 try {
 
                     $entries = $this->client->getWeeklyTrackList($user, $window->from, $window->to)
-                        ->filter(fn (WeeklyTrackEntryData $entry): bool => $this->isWithinTopRank($entry, $limit))
+                        ->filter(fn (ChartTrackEntryData $entry): bool => $this->isWithinTopRank($entry, $limit))
                         ->values();
+
 
                     if ($entries->isEmpty()) {
                         $chart->markAsSynced();
                         $emptyCount++;
 
-                        $this->notify($onWeekProcessed, new WeekSyncResultData(
+                        $this->notify($onWeekProcessed, new ChartSyncResultData(
                             chart: $chart,
-                            status: WeekSyncStatus::Empty,
+                            status: ChartSyncStatus::Empty,
                             tracks: $this->emptyTracks(),
                         ));
 
@@ -97,9 +98,9 @@ final class SyncUserWeeklyChartsAction
                     $catalogWriter->write($chart, $enrichedTracks);
                     $syncedCount++;
 
-                    $this->notify($onWeekProcessed, new WeekSyncResultData(
+                    $this->notify($onWeekProcessed, new ChartSyncResultData(
                         chart: $chart,
-                        status: WeekSyncStatus::Synced,
+                        status: ChartSyncStatus::Synced,
                         tracks: $enrichedTracks,
                     ));
                 } catch (Throwable $exception) {
@@ -107,9 +108,9 @@ final class SyncUserWeeklyChartsAction
 
                     $failedCount++;
 
-                    $this->notify($onWeekProcessed, new WeekSyncResultData(
+                    $this->notify($onWeekProcessed, new ChartSyncResultData(
                         chart: $chart,
-                        status: WeekSyncStatus::Failed,
+                        status: ChartSyncStatus::Failed,
                         tracks: $this->emptyTracks(),
                         errorMessage: $exception->getMessage(),
                     ));
@@ -123,7 +124,7 @@ final class SyncUserWeeklyChartsAction
             user: $user,
             limit: $limit,
             registeredAt: $registeredAt,
-            totalWeeks: $totalWeeks,
+            totalCharts: $totalCharts,
             syncedCount: $syncedCount,
             skippedCount: $skippedCount,
             emptyCount: $emptyCount,
@@ -134,7 +135,7 @@ final class SyncUserWeeklyChartsAction
     }
 
     /**
-     * @return Collection<int, EnrichedWeeklyTrackData>
+     * @return Collection<int, EnrichedChartTrackData>
      */
     private function emptyTracks(): Collection
     {
@@ -146,7 +147,7 @@ final class SyncUserWeeklyChartsAction
         return LastFmChart::existingCharts($user, $limit);
     }
 
-    private function isWithinTopRank(WeeklyTrackEntryData $entry, int $limit): bool
+    private function isWithinTopRank(ChartTrackEntryData $entry, int $limit): bool
     {
         return $entry->rank >= 1 && $entry->rank <= $limit;
     }
@@ -164,20 +165,20 @@ final class SyncUserWeeklyChartsAction
     }
 
     /**
-     * @param  ?Closure(WeekSyncResultData): void  $onWeekProcessed
+     * @param  ?Closure(ChartSyncResultData): void  $onWeekProcessed
      */
-    private function notify(?Closure $onWeekProcessed, WeekSyncResultData $result): void
+    private function notify(?Closure $onWeekProcessed, ChartSyncResultData $result): void
     {
         if ($onWeekProcessed instanceof Closure) {
             $onWeekProcessed($result);
         }
     }
 
-    private function weekSyncResultDataCallback(LastFmChart $chart): WeekSyncResultData
+    private function weekSyncResultDataCallback(LastFmChart $chart): ChartSyncResultData
     {
-        return new WeekSyncResultData(
+        return new ChartSyncResultData(
             chart: $chart,
-            status: WeekSyncStatus::AlreadySynced,
+            status: ChartSyncStatus::AlreadySynced,
             tracks: $this->emptyTracks(),
         );
     }

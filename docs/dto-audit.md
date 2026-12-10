@@ -69,7 +69,7 @@ flowchart LR
 - **Propósito real:** Representar una entrada cruda de canción en un ranking (`artist`, `artistMbid`, `track`, `trackMbid`, `playcount`, `rank`) con `lookupKey()`.
 - **Dónde se instancia:** `LastFmClient::getWeeklyTrackChart()` (vía `fromApi()`).
 - **Dónde se consume:** `SyncUserWeeklyChartsAction`, `TrackMetadataResolver`, `EnrichedWeeklyTrackData`, `WeeklyChartCatalogWriter`.
-- **Diagnóstico de naming:** **Demasiado específico (`Weekly*`).** Ni un solo campo de esta clase tiene nada que ver con "semanal" (`artist`, `track`, `playcount`, `rank`). Si mañana consumes `user.getTopTracks` o un chart mensual/anual, el shape es idéntico, pero el nombre `WeeklyTrackEntryData` te ata artificialmente a lo semanal.
+- **Diagnóstico de naming:** **Demasiado específico (`Weekly*`).** Ni un solo campo de esta clase tiene nada que ver con "semanal" (`artist`, `track`, `playcount`, `rank`). Si mañana consumes un chart mensual o de otro periodo, el shape es idéntico, pero el nombre `WeeklyTrackEntryData` te ata artificialmente a lo semanal.
 - **Nombre recomendado:** `ChartTrackEntryData` o `RankedTrackData`.
 
 ---

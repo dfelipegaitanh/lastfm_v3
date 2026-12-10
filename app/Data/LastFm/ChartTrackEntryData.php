@@ -5,14 +5,15 @@ declare(strict_types=1);
 namespace App\Data\LastFm;
 
 use function is_string;
+use function mb_trim;
 
-final readonly class WeeklyTrackEntryData
+final readonly class ChartTrackEntryData
 {
     public function __construct(
         public string $artist,
-        public string $artistMbid,
+        public ?string $artistMbid,
         public string $track,
-        public string $trackMbid,
+        public ?string $trackMbid,
         public int $playcount,
         public int $rank,
     ) {}
@@ -28,10 +29,16 @@ final readonly class WeeklyTrackEntryData
             : (is_string($payload['artist'] ?? null) ? $payload['artist'] : '');
 
         $rawArtistMbid = data_get($payload, 'artist.mbid');
-        $artistMbid = is_string($rawArtistMbid) ? $rawArtistMbid : '';
+        $artistMbid = is_string($rawArtistMbid) && mb_trim($rawArtistMbid) !== ''
+            ? mb_trim($rawArtistMbid)
+            : null;
 
         $track = is_string($payload['name'] ?? null) ? $payload['name'] : '';
-        $trackMbid = is_string($payload['mbid'] ?? null) ? $payload['mbid'] : '';
+
+        $rawTrackMbid = $payload['mbid'] ?? null;
+        $trackMbid = is_string($rawTrackMbid) && mb_trim($rawTrackMbid) !== ''
+            ? mb_trim($rawTrackMbid)
+            : null;
 
         return new self(
             artist: $artist,

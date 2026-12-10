@@ -28,19 +28,19 @@ Archivo: `database/migrations/2026_12_04_000001_upgrade_last_fm_catalog_indexes.
 
 ---
 
-## 4. DTOs y Enum (`app/Data/LastFm/`)
+## 4. DTOs y Enum (`app/Data/LastFm/` y `app/Enums/LastFm/`)
 
 Todos `declare(strict_types=1);` y `final readonly class` (o `enum`):
-- `LastFmUserProfileData` (`username`, `registeredAt`)
-- `ChartWindowData` (`from`, `to`, `isOnOrAfter()`, `periodLabel()`)
-- `DiscoveredChartsData` (`profile`, `windows`)
-- `WeeklyTrackEntryData` (`artist`, `artistMbid`, `track`, `trackMbid`, `playcount`, `rank`, `lookupKey()`)
-- `TrackMetadataData` (`UNKNOWN_ALBUM = 'Unknown Album'`, `album`, `albumMbid`, `tags`, `unknown()`, `fromApi()`)
-- `EnrichedWeeklyTrackData` (`entry`, `metadata`, `toTableRow()`)
-- `WeekSyncStatus` (`Synced`, `AlreadySynced`, `Empty`, `Failed`)
-- `WeekSyncResultData` (`chart`, `status`, `tracks`, `errorMessage`)
-- `SyncTelemetrySnapshotData` (`apiCalls`, `cacheHits`, `apiCallsByMethod`, `dbQueries`, `dbQueriesByType`)
-- `SyncRunSummaryData` (`user`, `limit`, `registeredAt`, `totalWeeks`, `syncedCount`, `skippedCount`, `emptyCount`, `failedCount`, `elapsedSeconds`, `telemetry`)
+- `App\Data\LastFm\UserProfileData` (`username`, `registeredAt` — `fromApi()` valida `is_numeric` antes de castear a `int`)
+- `App\Data\LastFm\ChartWindowData` (`from`, `to`, `isOnOrAfter()`, `periodLabel()`)
+- `App\Data\LastFm\UserChartWindowsData` (`profile`, `windows`)
+- `App\Data\LastFm\ChartTrackEntryData` (`artist`, `?string $artistMbid`, `track`, `?string $trackMbid`, `playcount`, `rank`, `lookupKey()` — normaliza `""` a `null`)
+- `App\Data\LastFm\TrackMetadataData` (`UNKNOWN_ALBUM = 'Unknown Album'`, `album`, `?string $albumMbid`, `tags`, `unknown()`, `fromApi()`)
+- `App\Data\LastFm\EnrichedChartTrackData` (`entry`, `metadata` — sin métodos de presentación CLI)
+- `App\Enums\LastFm\ChartSyncStatus` (`Synced`, `AlreadySynced`, `Empty`, `Failed`)
+- `App\Data\LastFm\ChartSyncResultData` (`chart`, `status`, `tracks`, `errorMessage`)
+- `App\Data\LastFm\SyncTelemetrySnapshotData` (`apiCalls`, `cacheHits`, `apiCallsByMethod`, `dbQueries`, `dbQueriesByType`)
+- `App\Data\LastFm\SyncRunSummaryData` (`user`, `limit`, `registeredAt`, `totalCharts`, `syncedCount`, `skippedCount`, `emptyCount`, `failedCount`, `elapsedSeconds`, `telemetry`)
 
 ---
 
@@ -60,9 +60,9 @@ Todos `declare(strict_types=1);` y `final readonly class` (o `enum`):
   - `public const string CACHE_PREFIX = 'lastfm:';`
   - `public static function cacheKey(string $method, array $params): string`
   - Telemetría por instancia: `getCallLog()`, `getCallCount()`, `getCacheHitCount()`, `resetTelemetry()`.
-  - Métodos públicos de consulta (retornan DTOs / `Collection` de DTOs hidratados en el `return`, apoyados en `resolve()` y `resolveBatch()` internos que mantienen transporte puro y caché en `array`): `getUserInfo(): LastFmUserProfileData`, `getWeeklyChartList(): Collection<int, ChartWindowData>` (`cache: false`), `getWeeklyTrackList(): Collection<int, WeeklyTrackEntryData>`, `getTrackInfo(): TrackMetadataData`, `getTrackInfoBatch(): array<string, TrackMetadataData>`.
+  - Métodos públicos de consulta (retornan DTOs / `Collection` de DTOs hidratados en el `return`, apoyados en `resolve()` y `resolveBatch()` internos que mantienen transporte puro y caché en `array`): `getUserInfo(): UserProfileData`, `getWeeklyChartList(): Collection<int, ChartWindowData>` (`cache: false`), `getWeeklyTrackList(): Collection<int, ChartTrackEntryData>`, `getTrackInfo(): TrackMetadataData`, `getTrackInfoBatch(): array<string, TrackMetadataData>`.
   - Errores HTTP o JSON con `'error'` lanzan `LastFmApiException` sin cachear en `resolve()`, mientras que en `resolveBatch()` cualquier `LastFmApiException` al parsear retorna un fallback mínimo (`name`, `artist.name` desde `$item['params']`) y lo cachea con `Cache::forever()` (cuando `$cache` es `true`) para no abortar el lote.
 - **`LastFmSyncTelemetry`:** `start(bool $trackDbQueries = false)`, `stop()`, `snapshot()`.
 - **`TrackMetadataResolver`:** resolución en 3 niveles por corrida (RAM → BD batch chunk `400` → `getTrackInfoBatch()` + hidratación `TrackMetadataData`).
-- **`WeeklyChartCatalogWriter`:** persistencia set-based `O(1)` dentro de `DB::transaction()` (`insertOrIgnore` + `SELECT` + `upsert` + `$chart->markAsSynced()`).
+- **`ChartCatalogWriter`:** persistencia set-based `O(1)` dentro de `DB::transaction()` (`insertOrIgnore` + `SELECT` + `upsert` + `$chart->markAsSynced()`).
 - **`DiscoverWeeklyChartsAction`** + **`SyncUserWeeklyChartsAction`** + **`SyncWeeklyCharts`** (`#[Signature('lastfm:sync-weekly {user?} {--limit=}')]`).

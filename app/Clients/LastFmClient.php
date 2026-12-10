@@ -6,10 +6,10 @@ namespace App\Clients;
 
 use const JSON_THROW_ON_ERROR;
 
+use App\Data\LastFm\ChartTrackEntryData;
 use App\Data\LastFm\ChartWindowData;
-use App\Data\LastFm\LastFmUserProfileData;
 use App\Data\LastFm\TrackMetadataData;
-use App\Data\LastFm\WeeklyTrackEntryData;
+use App\Data\LastFm\UserProfileData;
 use App\Exceptions\LastFmApiException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -132,9 +132,9 @@ final class LastFmClient
         );
     }
 
-    public function getUserInfo(string $user): LastFmUserProfileData
+    public function getUserInfo(string $user): UserProfileData
     {
-        return LastFmUserProfileData::fromApi(
+        return UserProfileData::fromApi(
             $this->resolve(
                 method: 'user.getinfo',
                 params: ['user' => $user],
@@ -163,7 +163,7 @@ final class LastFmClient
     }
 
     /**
-     * @return Collection<int, WeeklyTrackEntryData>
+     * @return Collection<int, ChartTrackEntryData>
      */
     public function getWeeklyTrackList(string $user, int $from, int $to): Collection
     {
@@ -175,7 +175,7 @@ final class LastFmClient
         );
 
         return Collection::make($this->normalizeItemList($data))
-            ->map(WeeklyTrackEntryData::fromApi(...))
+            ->map(ChartTrackEntryData::fromApi(...))
             ->values();
     }
 

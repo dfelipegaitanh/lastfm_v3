@@ -3,9 +3,9 @@
 declare(strict_types=1);
 
 use App\Clients\LastFmClient;
-use App\Data\LastFm\EnrichedWeeklyTrackData;
+use App\Data\LastFm\ChartTrackEntryData;
+use App\Data\LastFm\EnrichedChartTrackData;
 use App\Data\LastFm\TrackMetadataData;
-use App\Data\LastFm\WeeklyTrackEntryData;
 use App\Models\LastFmAlbum;
 use App\Models\LastFmArtist;
 use App\Models\LastFmTag;
@@ -62,13 +62,13 @@ it('resolves known tracks from local DB with zero HTTP calls', function (): void
 
     Http::fake();
 
-    $entry = WeeklyTrackEntryData::fromApi(LastFmTestHelper::fixture('user_getweeklytrackchart')['weeklytrackchart']['track'][0]);
+    $entry = ChartTrackEntryData::fromApi(LastFmTestHelper::fixture('user_getweeklytrackchart')['weeklytrackchart']['track'][0]);
 
     $resolver = new TrackMetadataResolver(new LastFmClient);
     $enriched = $resolver->resolveBatch(Collection::make([$entry]));
 
     expect($enriched)->toHaveCount(1)
-        ->and($enriched->first())->toBeInstanceOf(EnrichedWeeklyTrackData::class)
+        ->and($enriched->first())->toBeInstanceOf(EnrichedChartTrackData::class)
         ->and($enriched->first()?->entry->track)->toBe('Creep')
         ->and($enriched->first()?->metadata->album)->toBe('Pablo Honey')
         ->and($enriched->first()?->metadata->albumMbid)->toBe('6f7d2f0e-4a7e-3c3e-8d9f-1a2b3c4d5e6f')
@@ -82,7 +82,7 @@ it('serves tier-1 memory cache hits across weeks with zero extra HTTP or DB quer
         'ws.audioscrobbler.com/2.0/*' => Http::response(LastFmTestHelper::fixture('track_getinfo')),
     ]);
 
-    $entry = WeeklyTrackEntryData::fromApi(LastFmTestHelper::fixture('user_getweeklytrackchart')['weeklytrackchart']['track'][0]);
+    $entry = ChartTrackEntryData::fromApi(LastFmTestHelper::fixture('user_getweeklytrackchart')['weeklytrackchart']['track'][0]);
 
     $resolver = new TrackMetadataResolver(new LastFmClient);
     $firstWeek = $resolver->resolveBatch(Collection::make([$entry]));
@@ -122,9 +122,9 @@ it('combines memory cache, local DB lookup, and API batch fetch only for genuine
     $gloryBox->tags()->attach($tripHop->id);
 
     $rawTracks = LastFmTestHelper::fixture('user_getweeklytrackchart')['weeklytrackchart']['track'];
-    $creepEntry = WeeklyTrackEntryData::fromApi($rawTracks[0]);
-    $gloryBoxEntry = WeeklyTrackEntryData::fromApi($rawTracks[1]);
-    $hyperballadEntry = WeeklyTrackEntryData::fromApi($rawTracks[2]);
+    $creepEntry = ChartTrackEntryData::fromApi($rawTracks[0]);
+    $gloryBoxEntry = ChartTrackEntryData::fromApi($rawTracks[1]);
+    $hyperballadEntry = ChartTrackEntryData::fromApi($rawTracks[2]);
 
     Http::fake([
         'ws.audioscrobbler.com/2.0/*' => function (Request $request) {
@@ -165,7 +165,7 @@ it('keeps resolver state strictly instance-scoped with zero static properties', 
         'ws.audioscrobbler.com/2.0/*' => Http::response(LastFmTestHelper::fixture('track_getinfo_without_album')),
     ]);
 
-    $entry = WeeklyTrackEntryData::fromApi(LastFmTestHelper::fixture('user_getweeklytrackchart')['weeklytrackchart']['track'][1]);
+    $entry = ChartTrackEntryData::fromApi(LastFmTestHelper::fixture('user_getweeklytrackchart')['weeklytrackchart']['track'][1]);
 
     $firstResolver = new TrackMetadataResolver(new LastFmClient);
     $firstResult = $firstResolver->resolveBatch(Collection::make([$entry]));

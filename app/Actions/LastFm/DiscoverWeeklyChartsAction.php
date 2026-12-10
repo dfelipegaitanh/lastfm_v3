@@ -6,7 +6,7 @@ namespace App\Actions\LastFm;
 
 use App\Clients\LastFmClient;
 use App\Data\LastFm\ChartWindowData;
-use App\Data\LastFm\DiscoveredChartsData;
+use App\Data\LastFm\UserChartWindowsData;
 
 final class DiscoverWeeklyChartsAction
 {
@@ -14,7 +14,7 @@ final class DiscoverWeeklyChartsAction
         private readonly LastFmClient $client,
     ) {}
 
-    public function execute(string $user): DiscoveredChartsData
+    public function execute(string $user): UserChartWindowsData
     {
         $profile = $this->client->getUserInfo($user);
 
@@ -22,7 +22,7 @@ final class DiscoverWeeklyChartsAction
             ->filter(static fn (ChartWindowData $window): bool => $window->isOnOrAfter($profile->registeredAt))
             ->values();
 
-        return new DiscoveredChartsData(
+        return new UserChartWindowsData(
             profile: $profile,
             windows: $windows,
         );
