@@ -130,6 +130,118 @@ const ARTISTS: Artist[] = [
     },
 ];
 
+type ColorScheme = 'light' | 'dark';
+
+const COLOR_SCHEME_STORAGE_KEY = 'color-scheme';
+const COLOR_SCHEME_MEDIA_QUERY = '(prefers-color-scheme: dark)';
+
+const storedOverrideListeners = new Set<() => void>();
+let storedOverrideCache: ColorScheme | null | undefined = undefined;
+
+function readStoredOverride(): ColorScheme | null {
+    if (typeof window === 'undefined') {
+        return null;
+    }
+
+    try {
+        const val = localStorage.getItem(COLOR_SCHEME_STORAGE_KEY);
+
+        return val === 'light' || val === 'dark' ? val : null;
+    } catch {
+        return null;
+    }
+}
+
+function updateColorSchemeMeta(scheme: ColorScheme | null): void {
+    const meta = document.querySelector('meta[name="color-scheme"]');
+
+    if (meta) {
+        meta.setAttribute('content', scheme ?? 'light dark');
+    }
+}
+
+function notifyStoredOverrideListeners(): void {
+    storedOverrideListeners.forEach((listener) => {
+        listener();
+    });
+}
+
+function onWindowStorage(e: StorageEvent): void {
+    if (e.key !== COLOR_SCHEME_STORAGE_KEY && e.key !== null) {
+        return;
+    }
+
+    const next: ColorScheme | null = e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : null;
+
+    storedOverrideCache = next;
+    updateColorSchemeMeta(next);
+    notifyStoredOverrideListeners();
+}
+
+function subscribeStoredOverride(listener: () => void): () => void {
+    if (storedOverrideListeners.size === 0) {
+        storedOverrideCache = readStoredOverride();
+        window.addEventListener('storage', onWindowStorage);
+    }
+
+    storedOverrideListeners.add(listener);
+
+    return () => {
+        storedOverrideListeners.delete(listener);
+
+        if (storedOverrideListeners.size === 0) {
+            window.removeEventListener('storage', onWindowStorage);
+            storedOverrideCache = undefined;
+        }
+    };
+}
+
+function getStoredOverrideSnapshot(): ColorScheme | null {
+    if (storedOverrideCache === undefined) {
+        storedOverrideCache = readStoredOverride();
+    }
+
+    return storedOverrideCache;
+}
+
+function getStoredOverrideServerSnapshot(): ColorScheme | null {
+    return null;
+}
+
+function setStoredOverride(next: ColorScheme | null): void {
+    try {
+        if (next === null) {
+            localStorage.removeItem(COLOR_SCHEME_STORAGE_KEY);
+        } else {
+            localStorage.setItem(COLOR_SCHEME_STORAGE_KEY, next);
+        }
+    } catch {
+        // Ignore storage access errors in restricted environments
+    }
+
+    storedOverrideCache = next;
+    updateColorSchemeMeta(next);
+    notifyStoredOverrideListeners();
+}
+
+function subscribeSystemScheme(listener: () => void): () => void {
+    const mql = window.matchMedia(COLOR_SCHEME_MEDIA_QUERY);
+
+    mql.addEventListener('change', listener);
+
+    return () => {
+        mql.removeEventListener('change', listener);
+    };
+}
+
+function getSystemSchemeSnapshot(): ColorScheme {
+    return window.matchMedia(COLOR_SCHEME_MEDIA_QUERY).matches ? 'dark' : 'light';
+}
+
+function getSystemSchemeServerSnapshot(): ColorScheme | null {
+    return null;
+}
+
 /**
  * Implementación del Two-State Toggle según `dark-mode-toggle` y `dark-mode`:
  * - Estado 1: System default (sin valor en localStorage, <meta name="color-scheme" content="light dark">)
@@ -137,93 +249,49 @@ const ARTISTS: Artist[] = [
  * - Si al alternar el esquema objetivo coincide con el del sistema operativo, borra localStorage para volver a System.
  */
 function ColorSchemeToggle() {
-    const [storedOverride, setStoredOverride] = React.useState<'light' | 'dark' | null>(() => {
-        if (typeof window === 'undefined') {
-            return null;
-        }
+    const storedOverride = React.useSyncExternalStore(
+        subscribeStoredOverride,
+        getStoredOverrideSnapshot,
+        getStoredOverrideServerSnapshot,
+    );
 
-        try {
-            const val = localStorage.getItem('color-scheme');
-
-            return val === 'light' || val === 'dark' ? val : null;
-        } catch {
-            return null;
-        }
-    });
-
-    const [systemScheme, setSystemScheme] = React.useState<'light' | 'dark'>(() => {
-        if (typeof window === 'undefined') {
-            return 'dark';
-        }
-
-        return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    });
-
-    React.useEffect(() => {
-        const mql = window.matchMedia('(prefers-color-scheme: dark)');
-        const onSystemChange = (e: MediaQueryListEvent) => {
-            // MANDATORY según dark-mode-toggle: NUNCA borrar localStorage cuando el OS cambie,
-            // solo actualizar la lectura del sistema para resolver el tema cuando no hay override.
-            setSystemScheme(e.matches ? 'dark' : 'light');
-        };
-        mql.addEventListener('change', onSystemChange);
-
-        const onStorage = (e: StorageEvent) => {
-            if (e.key === 'color-scheme') {
-                const next = e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : null;
-                setStoredOverride(next);
-                const meta = document.querySelector('meta[name="color-scheme"]');
-
-                if (meta) {
-                    meta.setAttribute('content', next ?? 'light dark');
-                }
-            }
-        };
-        window.addEventListener('storage', onStorage);
-
-        return () => {
-            mql.removeEventListener('change', onSystemChange);
-            window.removeEventListener('storage', onStorage);
-        };
-    }, []);
+    const systemScheme = React.useSyncExternalStore(
+        subscribeSystemScheme,
+        getSystemSchemeSnapshot,
+        getSystemSchemeServerSnapshot,
+    );
 
     const renderedScheme = storedOverride ?? systemScheme;
 
     const handleToggle = () => {
-        const targetScheme: 'light' | 'dark' = renderedScheme === 'dark' ? 'light' : 'dark';
-        const currentSys: 'light' | 'dark' = window.matchMedia('(prefers-color-scheme: dark)').matches
-            ? 'dark'
-            : 'light';
-        const meta = document.querySelector('meta[name="color-scheme"]');
+        if (renderedScheme === null) {
+            return;
+        }
+
+        const targetScheme: ColorScheme = renderedScheme === 'dark' ? 'light' : 'dark';
+        const currentSys = getSystemSchemeSnapshot();
 
         if (targetScheme === currentSys) {
             // El usuario deshizo su ajuste manual -> vuelve a seguir al sistema ("light dark")
-            try {
-                localStorage.removeItem('color-scheme');
-            } catch {
-                // Ignore storage access errors in restricted environments
-            }
-
             setStoredOverride(null);
-
-            if (meta) {
-                meta.setAttribute('content', 'light dark');
-            }
         } else {
             // Difiere del sistema -> guarda el override literal ("light" o "dark")
-            try {
-                localStorage.setItem('color-scheme', targetScheme);
-            } catch {
-                // Ignore storage access errors in restricted environments
-            }
-
             setStoredOverride(targetScheme);
-
-            if (meta) {
-                meta.setAttribute('content', targetScheme);
-            }
         }
     };
+
+    if (renderedScheme === null) {
+        return (
+            <button
+                type="button"
+                aria-label="Cambiar tema de color"
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium bg-card border border-border text-foreground hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+                <span className="size-3.5 rounded-full bg-muted animate-pulse" aria-hidden="true" />
+                <span className="h-4 w-24 rounded bg-muted animate-pulse" aria-hidden="true" />
+            </button>
+        );
+    }
 
     return (
         <button
