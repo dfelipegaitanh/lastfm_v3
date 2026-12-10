@@ -60,7 +60,7 @@ Todos `declare(strict_types=1);` y `final readonly class` (o `enum`):
   - `public const string CACHE_PREFIX = 'lastfm:';`
   - `public static function cacheKey(string $method, array $params): string`
   - Telemetría por instancia: `getCallLog()`, `getCallCount()`, `getCacheHitCount()`, `resetTelemetry()`.
-  - Métodos puros de transporte (retornan `array` normalizado, sin DTOs ni filtros de negocio, apoyados en `resolve()` y `resolveBatch()` genérico con `Http::pool()`): `getUserInfo()`, `getWeeklyChartList()` (`cache: false`), `getWeeklyTrackList()`, `getTrackInfo()`, `getTrackInfoBatch()`.
+  - Métodos públicos de consulta (retornan DTOs / `Collection` de DTOs hidratados en el `return`, apoyados en `resolve()` y `resolveBatch()` internos que mantienen transporte puro y caché en `array`): `getUserInfo(): LastFmUserProfileData`, `getWeeklyChartList(): Collection<int, ChartWindowData>` (`cache: false`), `getWeeklyTrackList(): Collection<int, WeeklyTrackEntryData>`, `getTrackInfo(): TrackMetadataData`, `getTrackInfoBatch(): array<string, TrackMetadataData>`.
   - Errores HTTP o JSON con `'error'` lanzan `LastFmApiException` sin cachear en `resolve()`, mientras que en `resolveBatch()` cualquier `LastFmApiException` al parsear retorna un fallback mínimo (`name`, `artist.name` desde `$item['params']`) y lo cachea con `Cache::forever()` (cuando `$cache` es `true`) para no abortar el lote.
 - **`LastFmSyncTelemetry`:** `start(bool $trackDbQueries = false)`, `stop()`, `snapshot()`.
 - **`TrackMetadataResolver`:** resolución en 3 niveles por corrida (RAM → BD batch chunk `400` → `getTrackInfoBatch()` + hidratación `TrackMetadataData`).

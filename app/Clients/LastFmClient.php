@@ -6,6 +6,10 @@ namespace App\Clients;
 
 use const JSON_THROW_ON_ERROR;
 
+use App\Data\LastFm\ChartWindowData;
+use App\Data\LastFm\LastFmUserProfileData;
+use App\Data\LastFm\TrackMetadataData;
+use App\Data\LastFm\WeeklyTrackEntryData;
 use App\Exceptions\LastFmApiException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -52,7 +56,6 @@ final class LastFmClient
     /**
      * @var array<int, array{method: string, params: array<string, mixed>}>
      */
-
     public function __construct()
     {
         $url = config('services.lastfm.url', 'http://ws.audioscrobbler.com/2.0/');
@@ -99,52 +102,53 @@ final class LastFmClient
         return $this->defaultUser;
     }
 
-    /**
-     * @return array<mixed>
-     */
-    public function getTrackInfo(string $artist, string $track): array
+    public function getTrackInfo(string $artist, string $track): TrackMetadataData
     {
-        return $this->resolve(
+        return TrackMetadataData::fromApi($this->resolve(
             method: 'track.getinfo',
             params: ['artist' => $artist, 'track' => $track],
             dataKey: 'track',
             cache: true,
-        );
+        ));
     }
 
     /**
      * @param  array<string, array{artist: string, track: string, autocorrect?: int}>  $pairs
-     * @return array<string, array<mixed>>
+     * @return array<string, TrackMetadataData>
      */
     public function getTrackInfoBatch(array $pairs, int $concurrency = 10): array
     {
-        return $this->resolveBatch(
+        $items = $this->resolveBatch(
             method: 'track.getinfo',
             paramSets: $pairs,
             dataKey: 'track',
             cache: true,
             concurrency: $concurrency,
-            ignoreNotFound: true,
+        );
+
+        return array_map(
+            static fn (array $item): TrackMetadataData => TrackMetadataData::fromApi($item),
+            $items,
         );
     }
 
-    /**
-     * @return array<mixed>
-     */
-    public function getUserInfo(string $user): array
+    public function getUserInfo(string $user): LastFmUserProfileData
     {
-        return $this->resolve(
-            method: 'user.getinfo',
-            params: ['user' => $user],
-            dataKey: 'user',
-            cache: true,
+        return LastFmUserProfileData::fromApi(
+            $this->resolve(
+                method: 'user.getinfo',
+                params: ['user' => $user],
+                dataKey: 'user',
+                cache: true,
+            ),
+            $user,
         );
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * @return Collection<int, ChartWindowData>
      */
-    public function getWeeklyChartList(string $user): array
+    public function getWeeklyChartList(string $user): Collection
     {
         $data = $this->resolve(
             method: 'user.getweeklychartlist',
@@ -153,13 +157,15 @@ final class LastFmClient
             cache: false,
         );
 
-        return $this->normalizeItemList($data);
+        return Collection::make($this->normalizeItemList($data))
+            ->map(ChartWindowData::fromApi(...))
+            ->values();
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * @return Collection<int, WeeklyTrackEntryData>
      */
-    public function getWeeklyTrackList(string $user, int $from, int $to): array
+    public function getWeeklyTrackList(string $user, int $from, int $to): Collection
     {
         $data = $this->resolve(
             method: 'user.getweeklytrackchart',
@@ -168,7 +174,9 @@ final class LastFmClient
             cache: true,
         );
 
-        return $this->normalizeItemList($data);
+        return Collection::make($this->normalizeItemList($data))
+            ->map(WeeklyTrackEntryData::fromApi(...))
+            ->values();
     }
 
     public function resetTelemetry(): void
@@ -346,7 +354,6 @@ final class LastFmClient
         ?string $dataKey = null,
         bool $cache = true,
         int $concurrency = 10,
-        bool $ignoreNotFound = false,
     ): array {
         if ($paramSets === []) {
             return [];

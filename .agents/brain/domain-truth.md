@@ -53,14 +53,14 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
 ## 5. Cliente HTTP, API Last.fm y Caché (`App\Clients\LastFmClient`)
 
 - **Documentación oficial:** https://www.last.fm/api (catálogo local bajo demanda: `lastfm_api_reference.md` en la raíz; no copiar endpoints no usados al Brain).
-- **HTTP (transporte puro, cero DTOs ni reglas de negocio):** `connectTimeout(5)`, `timeout(8)`, `retry(2, 200, throw: false)`, `api_key` + `format=json`, mediante `resolve()` y `resolveBatch()` genérico con `Http::pool()`.
+- **HTTP y DTOs:** `connectTimeout(5)`, `timeout(8)`, `retry(2, 200, throw: false)`, `api_key` + `format=json`, mediante `resolve()` y `resolveBatch()` internos (transporte puro y caché en `array`), mientras los métodos públicos hidratan y retornan DTOs / `Collection` de DTOs en el `return`.
 - **Caché (`lastfm:*`):** `lastfm:{method}:{sha256(canonical_json_params)}` (`LastFmClient::cacheKey()`). Con `cache: false` (`getWeeklyChartList`) nunca lee ni escribe caché; errores HTTP 200 con `{"error": ...}` y fallos HTTP/conexión lanzan `LastFmApiException` (sin cachear y sin exponer `api_key`) en `resolve()`, mientras que en `resolveBatch()` (`getTrackInfoBatch()`) cualquier `LastFmApiException` al parsear retorna un fallback mínimo (`name`, `artist.name`) sin cachear para permitir que `TrackMetadataResolver` haga fallback a `TrackMetadataData::unknown()`; la telemetría (`getCallLog()`, `getCallCount()`, `getCacheHitCount()`, `resetTelemetry()`) es por instancia.
 - **Singleton:** `LastFmServiceProvider` registra `App\Clients\LastFmClient` como singleton.
-- **Métodos API activos (retornan `array` normalizado; si se suma otro, registrarlo aquí y añadir fixture en tests):**
-  - `user.getinfo` → `user` (`registered.unixtime`) — cache forever (`getUserInfo`).
-  - `user.getweeklychartlist` → `weeklychartlist.chart` (`from`, `to`) — **sin caché** (`getWeeklyChartList`).
-  - `user.getweeklytrackchart` → `weeklytrackchart.track` (`name`, `mbid`, `playcount`, `artist.#text`, `artist.mbid`, `@attr.rank`) — cache forever (`getWeeklyTrackList`).
-  - `track.getinfo` → `track` (`album.title`, `album.mbid`, `toptags.tag[].name`) — cache forever (`getTrackInfo` / `getTrackInfoBatch`).
+- **Métodos API activos (retornan DTOs / `Collection` de DTOs; si se suma otro, registrarlo aquí y añadir fixture en tests):**
+  - `user.getinfo` → `LastFmUserProfileData` (`registered.unixtime`) — cache forever (`getUserInfo`).
+  - `user.getweeklychartlist` → `Collection<int, ChartWindowData>` (`from`, `to`) — **sin caché** (`getWeeklyChartList`).
+  - `user.getweeklytrackchart` → `Collection<int, WeeklyTrackEntryData>` (`name`, `mbid`, `playcount`, `artist.#text`, `artist.mbid`, `@attr.rank`) — cache forever (`getWeeklyTrackList`).
+  - `track.getinfo` → `TrackMetadataData` / `array<string, TrackMetadataData>` (`album.title`, `album.mbid`, `toptags.tag[].name`) — cache forever (`getTrackInfo` / `getTrackInfoBatch`).
 - **Quirks JSON de Last.fm:** las claves usan `#text` y `@attr` (p. ej. `artist.#text`, `@attr.rank`), y campos numéricos (`playcount`, `rank`, `unixtime`) llegan como strings → castear explícitamente a `int`. Los ejemplos completos de respuestas viven como fixtures en `tests/Fixtures/LastFm/`, no en el Brain.
 - Todo consumo externo pasa por `app/Clients/<Servicio>Client.php`, nunca `Http::` suelto en Actions o Controllers.
 

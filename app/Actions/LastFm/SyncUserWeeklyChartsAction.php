@@ -76,10 +76,7 @@ final class SyncUserWeeklyChartsAction
 
                 try {
 
-                    $weeklyTracks = $this->client->getWeeklyTrackList($user, $window->from, $window->to);
-
-                    $entries = Collection::make($weeklyTracks)
-                        ->map(WeeklyTrackEntryData::fromApi(...))
+                    $entries = $this->client->getWeeklyTrackList($user, $window->from, $window->to)
                         ->filter(fn (WeeklyTrackEntryData $entry): bool => $this->isWithinTopRank($entry, $limit))
                         ->values();
 

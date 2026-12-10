@@ -129,9 +129,7 @@ final class TrackMetadataResolver
         $fetched = $this->client->getTrackInfoBatch($pairs);
 
         foreach ($unresolved as $key => $entry) {
-            $this->memoryCache[$key] = isset($fetched[$key])
-                ? TrackMetadataData::fromApi($fetched[$key])
-                : TrackMetadataData::unknown();
+            $this->memoryCache[$key] = $fetched[$key] ?? TrackMetadataData::unknown();
         }
     }
 

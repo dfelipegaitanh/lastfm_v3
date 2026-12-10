@@ -3,8 +3,13 @@
 declare(strict_types=1);
 
 use App\Clients\LastFmClient;
+use App\Data\LastFm\ChartWindowData;
+use App\Data\LastFm\LastFmUserProfileData;
+use App\Data\LastFm\TrackMetadataData;
+use App\Data\LastFm\WeeklyTrackEntryData;
 use App\Exceptions\LastFmApiException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
@@ -40,9 +45,10 @@ it('caches track info under lastfm prefix and serves subsequent calls from cache
     $first = $client->getTrackInfo('Radiohead', 'Creep');
     $second = $client->getTrackInfo('Radiohead', 'Creep');
 
-    expect($first)->toBeArray()
-        ->and($first['album']['title'])->toBe('Pablo Honey')
-        ->and($second['album']['title'])->toBe('Pablo Honey')
+    expect($first)->toBeInstanceOf(TrackMetadataData::class)
+        ->and($first->album)->toBe('Pablo Honey')
+        ->and($second)->toBeInstanceOf(TrackMetadataData::class)
+        ->and($second->album)->toBe('Pablo Honey')
         ->and(str_starts_with($cacheKey, LastFmClient::CACHE_PREFIX))->toBeTrue()
         ->and(Cache::has($cacheKey))->toBeTrue()
         ->and($client->getCallCount())->toBe(1)
@@ -69,12 +75,14 @@ it('never reads or writes cache for getWeeklyChartList and supports single-objec
     Cache::forget($cacheKey);
     $second = $client->getWeeklyChartList('testuser');
 
-    expect($first)->toBeArray()
+    expect($first)->toBeInstanceOf(Collection::class)
         ->and($first)->toHaveCount(3)
-        ->and($second)->toBeArray()
+        ->and($first->first())->toBeInstanceOf(ChartWindowData::class)
+        ->and($second)->toBeInstanceOf(Collection::class)
         ->and($second)->toHaveCount(1)
-        ->and($second[0]['from'])->toBe('1704067200')
-        ->and($second[0]['to'])->toBe('1704672000')
+        ->and($second[0])->toBeInstanceOf(ChartWindowData::class)
+        ->and($second[0]->from)->toBe(1704067200)
+        ->and($second[0]->to)->toBe(1704672000)
         ->and(Cache::has($cacheKey))->toBeFalse()
         ->and($client->getCallCount())->toBe(2)
         ->and($client->getCacheHitCount())->toBe(0);
@@ -102,16 +110,18 @@ it('fetches raw user info and unfiltered weekly track lists supporting single-ob
     $tracks = $client->getWeeklyTrackList('testuser', 1704067200, 1704672000);
     $singleTrack = $client->getWeeklyTrackList('testuser', 1704672000, 1705276800);
 
-    expect($profile)->toBeArray()
-        ->and($profile['name'])->toBe('testuser')
-        ->and($profile['registered']['unixtime'])->toBe('1704067200')
-        ->and($tracks)->toBeArray()
+    expect($profile)->toBeInstanceOf(LastFmUserProfileData::class)
+        ->and($profile->username)->toBe('testuser')
+        ->and($profile->registeredAt)->toBe(1704067200)
+        ->and($tracks)->toBeInstanceOf(Collection::class)
         ->and($tracks)->toHaveCount(3)
-        ->and($tracks[0]['name'])->toBe('Creep')
-        ->and($tracks[2]['name'])->toBe('Hyperballad')
-        ->and($singleTrack)->toBeArray()
+        ->and($tracks[0])->toBeInstanceOf(WeeklyTrackEntryData::class)
+        ->and($tracks[0]->track)->toBe('Creep')
+        ->and($tracks[2]->track)->toBe('Hyperballad')
+        ->and($singleTrack)->toBeInstanceOf(Collection::class)
         ->and($singleTrack)->toHaveCount(1)
-        ->and($singleTrack[0]['name'])->toBe('Creep');
+        ->and($singleTrack[0])->toBeInstanceOf(WeeklyTrackEntryData::class)
+        ->and($singleTrack[0]->track)->toBe('Creep');
 });
 
 it('throws LastFmApiException on HTTP 200 Last.fm logical errors without caching the failure or leaking api_key', function (): void {
@@ -139,7 +149,8 @@ it('throws LastFmApiException on HTTP 200 Last.fm logical errors without caching
     // Subsequent call must still perform HTTP and succeed once API recovers.
     $recovered = $client->getUserInfo('ghostuser');
 
-    expect($recovered['name'])->toBe('testuser');
+    expect($recovered)->toBeInstanceOf(LastFmUserProfileData::class)
+        ->and($recovered->username)->toBe('testuser');
     Http::assertSentCount(2);
 });
 
@@ -176,14 +187,14 @@ it('does not throw TypeError on construction when api_key is missing and throws 
 
     $client = new LastFmClient;
 
-    expect(fn (): array => $client->getUserInfo('testuser'))
+    expect(fn (): LastFmUserProfileData => $client->getUserInfo('testuser'))
         ->toThrow(LastFmApiException::class);
 
     LastFmTestHelper::configure(['key' => '']);
 
     $emptyKeyClient = new LastFmClient;
 
-    expect(fn (): array => $emptyKeyClient->getTrackInfo('Radiohead', 'Creep'))
+    expect(fn (): TrackMetadataData => $emptyKeyClient->getTrackInfo('Radiohead', 'Creep'))
         ->toThrow(LastFmApiException::class);
 
     Http::assertNothingSent();
@@ -216,10 +227,11 @@ it('fetches track info batch concurrently for misses while serving cache hits an
     $results = $client->getTrackInfoBatch($pairs, concurrency: 1);
 
     expect(array_keys($results))->toBe(["Radiohead\0Creep", "Portishead\0Glory Box", "Björk\0Hyperballad"])
-        ->and($results["Radiohead\0Creep"]['album']['title'])->toBe('Pablo Honey')
-        ->and($results["Portishead\0Glory Box"])->not->toHaveKey('album')
-        ->and($results["Björk\0Hyperballad"]['album']['title'])->toBe('Post')
-        ->and($results["Björk\0Hyperballad"]['toptags']['tag']['name'])->toBe('electronic')
+        ->and($results["Radiohead\0Creep"])->toBeInstanceOf(TrackMetadataData::class)
+        ->and($results["Radiohead\0Creep"]->album)->toBe('Pablo Honey')
+        ->and($results["Portishead\0Glory Box"]->album)->toBe(TrackMetadataData::UNKNOWN_ALBUM)
+        ->and($results["Björk\0Hyperballad"]->album)->toBe('Post')
+        ->and($results["Björk\0Hyperballad"]->tags)->toBe(['electronic'])
         ->and($client->getCacheHitCount())->toBe(1)
         ->and($client->getCallCount())->toBe(2);
 
@@ -228,7 +240,7 @@ it('fetches track info batch concurrently for misses while serving cache hits an
     // Second identical batch must be served 100% from cache with 0 extra HTTP calls.
     $cachedResults = $client->getTrackInfoBatch($pairs, concurrency: 2);
 
-    expect($cachedResults["Björk\0Hyperballad"]['album']['title'])->toBe('Post')
+    expect($cachedResults["Björk\0Hyperballad"]->album)->toBe('Post')
         ->and($client->getCacheHitCount())->toBe(4)
         ->and($client->getCallCount())->toBe(2);
 
@@ -300,13 +312,8 @@ it('returns and caches fallback track data when a batch track.getinfo item retur
     ]);
 
     expect($results)->toHaveCount(2)
-        ->and($results["Radiohead\0Creep"]['album']['title'])->toBe('Pablo Honey')
-        ->and($results["Radiohead\0Missing Track"])->toBe([
-            'name' => 'Missing Track',
-            'artist' => [
-                'name' => 'Radiohead',
-            ],
-        ])
+        ->and($results["Radiohead\0Creep"]->album)->toBe('Pablo Honey')
+        ->and($results["Radiohead\0Missing Track"])->toEqual(TrackMetadataData::unknown())
         ->and(Cache::has($validCacheKey))->toBeTrue()
         ->and(Cache::has($failedCacheKey))->toBeTrue();
 });
@@ -341,13 +348,8 @@ it('returns and caches fallback track data on error 6 track not found in getTrac
     ]);
 
     expect($results)->toHaveCount(2)
-        ->and($results["Radiohead\0Creep"]['album']['title'])->toBe('Pablo Honey')
-        ->and($results["Radiohead\0Nonexistent Song"])->toBe([
-            'name' => 'Nonexistent Song',
-            'artist' => [
-                'name' => 'Radiohead',
-            ],
-        ])
+        ->and($results["Radiohead\0Creep"]->album)->toBe('Pablo Honey')
+        ->and($results["Radiohead\0Nonexistent Song"])->toEqual(TrackMetadataData::unknown())
         ->and(Cache::has($validCacheKey))->toBeTrue()
         ->and(Cache::has($missingCacheKey))->toBeTrue();
 });
@@ -382,13 +384,8 @@ it('returns and caches fallback track data in getTrackInfoBatch on rate limit er
     ]);
 
     expect($results)->toHaveCount(2)
-        ->and($results["Radiohead\0Creep"]['album']['title'])->toBe('Pablo Honey')
-        ->and($results["Radiohead\0Rate Limited Track"])->toBe([
-            'name' => 'Rate Limited Track',
-            'artist' => [
-                'name' => 'Radiohead',
-            ],
-        ])
+        ->and($results["Radiohead\0Creep"]->album)->toBe('Pablo Honey')
+        ->and($results["Radiohead\0Rate Limited Track"])->toEqual(TrackMetadataData::unknown())
         ->and(Cache::has($validCacheKey))->toBeTrue()
         ->and(Cache::has($rateLimitedCacheKey))->toBeTrue();
 });
