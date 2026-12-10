@@ -16,9 +16,7 @@ trait LastFmTrait
         $rawLimit = $limitOption !== null ? $limitOption : config($default);
 
         if (! is_numeric($rawLimit) || (int) $rawLimit <= 0) {
-            $this->error('El límite debe ser mayor a 0');
-
-            return self::FAILURE;
+            $this->fail('El límite debe ser mayor a 0');
         }
 
         return (int) $rawLimit;

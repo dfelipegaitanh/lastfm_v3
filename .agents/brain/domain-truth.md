@@ -60,7 +60,7 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
   - `user.getinfo` → `UserProfileData` (`registered.unixtime`) — cache forever (`getUserInfo`).
   - `user.getweeklychartlist` → `Collection<int, ChartWindowData>` (`from`, `to`) — **sin caché** (`getWeeklyChartList`).
   - `user.getweeklytrackchart` → `Collection<int, ChartTrackEntryData>` (`name`, `mbid`, `playcount`, `artist.#text`, `artist.mbid`, `@attr.rank`) — cache forever (`getWeeklyTrackList`).
-  - `track.getinfo` → `TrackMetadataData` / `array<string, TrackMetadataData>` (`album.title`, `album.mbid`, `toptags.tag[].name`) — cache forever (`getTrackInfo` / `getTrackInfoBatch`).
+  - `track.getinfo` → `TrackMetadataData` / `array<string, TrackMetadataData>` (`album.title`, `album.mbid`, `toptags.tag[].name`) — cache forever con `'autocorrect' => 1` por defecto (`getTrackInfo` / `getTrackInfoBatch`).
 - **Quirks JSON de Last.fm:** las claves usan `#text` y `@attr` (p. ej. `artist.#text`, `@attr.rank`), y campos numéricos (`playcount`, `rank`, `unixtime`) llegan como strings → castear explícitamente a `int`. Los ejemplos completos de respuestas viven como fixtures en `tests/Fixtures/LastFm/`, no en el Brain.
 - Todo consumo externo pasa por `app/Clients/<Servicio>Client.php`, nunca `Http::` suelto en Actions o Controllers.
 

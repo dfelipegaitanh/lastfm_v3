@@ -106,7 +106,7 @@ final class LastFmClient
     {
         return TrackMetadataData::fromApi($this->resolve(
             method: 'track.getinfo',
-            params: ['artist' => $artist, 'track' => $track],
+            params: ['artist' => $artist, 'track' => $track, 'autocorrect' => 1],
             dataKey: 'track',
             cache: true,
         ));
@@ -118,6 +118,10 @@ final class LastFmClient
      */
     public function getTrackInfoBatch(array $pairs, int $concurrency = 10): array
     {
+        foreach ($pairs as $key => $item) {
+            $pairs[$key]['autocorrect'] ??= 1;
+        }
+
         $items = $this->resolveBatch(
             method: 'track.getinfo',
             paramSets: $pairs,

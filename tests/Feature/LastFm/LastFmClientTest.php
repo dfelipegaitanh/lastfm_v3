@@ -33,6 +33,7 @@ it('caches track info under lastfm prefix and serves subsequent calls from cache
     $cacheKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Creep',
+        'autocorrect' => 1,
     ]);
 
     Http::fake([
@@ -165,6 +166,7 @@ it('retries HTTP 500 errors with Sleep::fake and throws LastFmApiException with 
     $cacheKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Creep',
+        'autocorrect' => 1,
     ]);
 
     try {
@@ -204,6 +206,7 @@ it('fetches track info batch concurrently for misses while serving cache hits an
     $cachedKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Creep',
+        'autocorrect' => 1,
     ]);
     Cache::forever($cachedKey, LastFmTestHelper::fixture('track_getinfo')['track']);
 
@@ -300,10 +303,12 @@ it('returns and caches fallback track data when a batch track.getinfo item retur
     $validCacheKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Creep',
+        'autocorrect' => 1,
     ]);
     $failedCacheKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Missing Track',
+        'autocorrect' => 1,
     ]);
 
     $results = $client->getTrackInfoBatch([
@@ -336,10 +341,12 @@ it('returns and caches fallback track data on error 6 track not found in getTrac
     $validCacheKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Creep',
+        'autocorrect' => 1,
     ]);
     $missingCacheKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Nonexistent Song',
+        'autocorrect' => 1,
     ]);
 
     $results = $client->getTrackInfoBatch([
@@ -372,10 +379,12 @@ it('returns and caches fallback track data in getTrackInfoBatch on rate limit er
     $validCacheKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Creep',
+        'autocorrect' => 1,
     ]);
     $rateLimitedCacheKey = LastFmClient::cacheKey('track.getinfo', [
         'artist' => 'Radiohead',
         'track' => 'Rate Limited Track',
+        'autocorrect' => 1,
     ]);
 
     $results = $client->getTrackInfoBatch([
