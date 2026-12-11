@@ -30,12 +30,6 @@ final class SyncWeeklyCharts extends Command
     {
         $user = $this->getUser($client);
 
-        if (! is_string($user) || mb_trim($user) === '') {
-            $this->error('No se especificó un usuario');
-
-            return self::FAILURE;
-        }
-
         $limit = $this->getLimit('services.lastfm.top_songs');
 
         $showLogs = (bool) config('services.lastfm.show_logs', false);

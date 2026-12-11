@@ -29,7 +29,7 @@ final class SyncChatsByMonth extends Command
 
         $summary = null; // $this->getSummary($syncAction, $user, $limit, $showLogs);
 
-        dump($limit, $syncAction, $showLogs, $summary);
+        dump(compact('limit', 'syncAction', 'showLogs', 'summary', 'user'));
 
         // $this->info('Usuario registrado desde: '.$summary->registeredAt);
     }

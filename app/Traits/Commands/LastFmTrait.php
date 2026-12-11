@@ -22,12 +22,18 @@ trait LastFmTrait
         return (int) $rawLimit;
     }
 
-    public function getUser(LastFmClient $client): ?string
+    public function getUser(LastFmClient $client): string
     {
         $userArgument = $this->argument('user');
 
-        return is_string($userArgument) && mb_trim($userArgument) !== ''
+        $user = is_string($userArgument) && mb_trim($userArgument) !== ''
             ? mb_trim($userArgument)
             : $client->getDefaultUser();
+
+        if (! is_string($user) || mb_trim($user) === '') {
+            $this->fail('No se especificó un usuario');
+        }
+
+        return $user;
     }
 }
