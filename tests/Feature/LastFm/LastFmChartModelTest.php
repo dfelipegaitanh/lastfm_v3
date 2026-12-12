@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\LastFm\ChartPeriod;
 use App\Models\LastFmAlbum;
 use App\Models\LastFmArtist;
 use App\Models\LastFmChart;
@@ -21,27 +22,36 @@ beforeEach(function (): void {
     LastFmTestHelper::resetStaticState();
 });
 
-it('isolates existingCharts strictly by user and play_count_limit and keys by from timestamp', function (): void {
+it('isolates existingCharts strictly by user, play_count_limit, and period and keys by from timestamp', function (): void {
     $matchingFirst = LastFmChart::forChart('1704067200', '1704672000', 20, 'alice');
-    $matchingSecond = LastFmChart::forChart('1704672000', '1705276800', 20, 'alice');
+    $matchingSecond = LastFmChart::forChart('1704672000', '1705276800', 20, 'alice', ChartPeriod::Weekly);
+    $monthlySameWindow = LastFmChart::forChart('1704067200', '1706745600', 20, 'alice', ChartPeriod::Monthly);
     LastFmChart::forChart('1704067200', '1704672000', 10, 'alice');
     LastFmChart::forChart('1704067200', '1704672000', 20, 'bob');
 
-    $existing = LastFmChart::existingCharts('alice', 20);
+    $existingDefaultWeekly = LastFmChart::existingCharts('alice', 20);
+    $existingMonthly = LastFmChart::existingCharts('alice', 20, ChartPeriod::Monthly);
 
-    expect($existing)->toHaveCount(2)
-        ->and($existing->keys()->all())->toBe([1704067200, 1704672000])
-        ->and($existing->get(1704067200)?->id)->toBe($matchingFirst->id)
-        ->and($existing->get(1704672000)?->id)->toBe($matchingSecond->id);
+    expect($existingDefaultWeekly)->toHaveCount(2)
+        ->and($existingDefaultWeekly->keys()->all())->toBe([1704067200, 1704672000])
+        ->and($existingDefaultWeekly->get(1704067200)?->id)->toBe($matchingFirst->id)
+        ->and($existingDefaultWeekly->get(1704067200)?->period)->toBe(ChartPeriod::Weekly)
+        ->and($existingDefaultWeekly->get(1704672000)?->id)->toBe($matchingSecond->id)
+        ->and($existingMonthly)->toHaveCount(1)
+        ->and($existingMonthly->keys()->all())->toBe([1704067200])
+        ->and($existingMonthly->get(1704067200)?->id)->toBe($monthlySameWindow->id)
+        ->and($existingMonthly->get(1704067200)?->period)->toBe(ChartPeriod::Monthly);
 });
 
-it('creates charts from unix timestamps with forChart and persists synced state with markAsSynced', function (): void {
+it('creates charts from unix timestamps with forChart defaulting to weekly period and persists synced state with markAsSynced', function (): void {
     $chart = LastFmChart::forChart('1704067200', '1704672000', 20, 'testuser');
 
     expect($chart->from->timestamp)->toBe(1704067200)
         ->and($chart->to->timestamp)->toBe(1704672000)
         ->and($chart->user)->toBe('testuser')
         ->and($chart->play_count_limit)->toBe(20)
+        ->and($chart->period)->toBe(ChartPeriod::Weekly)
+        ->and($chart->fresh()->period)->toBe(ChartPeriod::Weekly)
         ->and((bool) $chart->fresh()->synced)->toBeFalse();
 
     $chart->markAsSynced();
@@ -49,20 +59,26 @@ it('creates charts from unix timestamps with forChart and persists synced state 
     expect((bool) $chart->fresh()->synced)->toBeTrue();
 });
 
-it('enforces uniqueness on user, from, and play_count_limit while allowing different limits or users', function (): void {
-    LastFmChart::forChart('1704067200', '1704672000', 20, 'alice');
+it('enforces uniqueness on user, period, from, and play_count_limit while allowing different periods, limits, or users', function (): void {
+    LastFmChart::forChart('1704067200', '1704672000', 20, 'alice', ChartPeriod::Weekly);
 
-    // Different play_count_limit for same user and week is allowed.
-    $differentLimit = LastFmChart::forChart('1704067200', '1704672000', 10, 'alice');
-    // Different user for same week and limit is allowed.
-    $differentUser = LastFmChart::forChart('1704067200', '1704672000', 20, 'bob');
+    // Different period for same user, from, and play_count_limit is allowed.
+    $differentPeriod = LastFmChart::forChart('1704067200', '1706745600', 20, 'alice', ChartPeriod::Monthly);
+    // Different play_count_limit for same user, period, and week is allowed.
+    $differentLimit = LastFmChart::forChart('1704067200', '1704672000', 10, 'alice', ChartPeriod::Weekly);
+    // Different user for same period, week, and limit is allowed.
+    $differentUser = LastFmChart::forChart('1704067200', '1704672000', 20, 'bob', ChartPeriod::Weekly);
 
-    expect($differentLimit->exists)->toBeTrue()
+    expect($differentPeriod->exists)->toBeTrue()
+        ->and($differentPeriod->period)->toBe(ChartPeriod::Monthly)
+        ->and($differentLimit->exists)->toBeTrue()
         ->and($differentUser->exists)->toBeTrue()
-        ->and(LastFmChart::query()->count())->toBe(3);
+        ->and(LastFmChart::query()->count())->toBe(4);
 
-    // Exact duplicate (user, from, play_count_limit) violates lfm_charts_user_from_limit_unique.
-    expect(fn (): LastFmChart => LastFmChart::forChart('1704067200', '1704672000', 20, 'alice'))
+    // Exact duplicate (user, period, from, play_count_limit) violates lfm_charts_user_period_from_limit_unique.
+    expect(fn (): LastFmChart => LastFmChart::forChart('1704067200', '1704672000', 20, 'alice', ChartPeriod::Weekly))
+        ->toThrow(QueryException::class)
+        ->and(fn (): LastFmChart => LastFmChart::forChart('1704067200', '1706745600', 20, 'alice', ChartPeriod::Monthly))
         ->toThrow(QueryException::class);
 });
 

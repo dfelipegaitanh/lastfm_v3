@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Data\LastFm;
 
+use App\Enums\LastFm\ChartPeriod;
+
 final readonly class SyncRunSummaryData
 {
     public function __construct(
@@ -17,5 +19,6 @@ final readonly class SyncRunSummaryData
         public int $failedCount,
         public float $elapsedSeconds,
         public SyncTelemetrySnapshotData $telemetry,
+        public ChartPeriod $period = ChartPeriod::Weekly,
     ) {}
 }

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\LastFm;
 
-final class SyncUserChartsByMonthAction
+final class SyncUserMonthlyChartsAction
 {
     /**
      * Create a new class instance.

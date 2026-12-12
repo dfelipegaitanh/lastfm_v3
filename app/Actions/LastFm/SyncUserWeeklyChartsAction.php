@@ -10,6 +10,7 @@ use App\Data\LastFm\ChartTrackEntryData;
 use App\Data\LastFm\ChartWindowData;
 use App\Data\LastFm\EnrichedChartTrackData;
 use App\Data\LastFm\SyncRunSummaryData;
+use App\Enums\LastFm\ChartPeriod;
 use App\Enums\LastFm\ChartSyncStatus;
 use App\Models\LastFmChart;
 use App\Services\LastFm\ChartCatalogWriter;
@@ -70,7 +71,7 @@ final class SyncUserWeeklyChartsAction
                 }
 
                 if (! $chart instanceof LastFmChart) {
-                    $chart = LastFmChart::forChart($window->from, $window->to, $limit, $user);
+                    $chart = LastFmChart::forChart($window->from, $window->to, $limit, $user, ChartPeriod::Weekly);
                     $existingCharts->put($window->from, $chart);
                 }
 
@@ -130,6 +131,7 @@ final class SyncUserWeeklyChartsAction
             failedCount: $failedCount,
             elapsedSeconds: microtime(true) - $startedAt,
             telemetry: $telemetry->snapshot(),
+            period: ChartPeriod::Weekly,
         );
     }
 
@@ -143,7 +145,7 @@ final class SyncUserWeeklyChartsAction
 
     private function getExistingCharts(string $user, int $limit): Collection
     {
-        return LastFmChart::existingCharts($user, $limit);
+        return LastFmChart::existingCharts($user, $limit, ChartPeriod::Weekly);
     }
 
     private function isWithinTopRank(ChartTrackEntryData $entry, int $limit): bool

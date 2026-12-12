@@ -5,9 +5,14 @@ declare(strict_types=1);
 use App\Data\LastFm\ChartTrackEntryData;
 use App\Data\LastFm\ChartWindowData;
 use App\Data\LastFm\EnrichedChartTrackData;
+use App\Data\LastFm\SyncRunSummaryData;
+use App\Data\LastFm\SyncTelemetrySnapshotData;
 use App\Data\LastFm\TrackMetadataData;
+use App\Data\LastFm\UserChartWindowsData;
 use App\Data\LastFm\UserProfileData;
+use App\Enums\LastFm\ChartPeriod;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Tests\Support\LastFmTestHelper;
 
 it('hydrates UserProfileData from API payload, validates numeric registeredAt, and falls back to provided username when missing', function (): void {
@@ -154,4 +159,58 @@ it('composes EnrichedChartTrackData with entry and metadata without presentation
     expect($enriched->entry)->toBe($entry)
         ->and($enriched->metadata)->toBe($metadata)
         ->and(method_exists($enriched, 'toTableRow'))->toBeFalse();
+});
+
+it('exposes ChartPeriod values and defaults UserChartWindowsData and SyncRunSummaryData period to weekly while supporting monthly', function (): void {
+    expect(ChartPeriod::Weekly->value)->toBe('weekly')
+        ->and(ChartPeriod::Monthly->value)->toBe('monthly')
+        ->and(ChartPeriod::Yearly->value)->toBe('yearly')
+        ->and(ChartPeriod::cases())->toBe([ChartPeriod::Monthly, ChartPeriod::Weekly, ChartPeriod::Yearly]);
+
+    $profile = new UserProfileData('testuser', 1704067200);
+    $windows = new Collection([new ChartWindowData(1704067200, 1704672000)]);
+
+    $defaultWindows = new UserChartWindowsData($profile, $windows);
+    $monthlyWindows = new UserChartWindowsData($profile, $windows, ChartPeriod::Monthly);
+
+    expect($defaultWindows->period)->toBe(ChartPeriod::Weekly)
+        ->and($monthlyWindows->period)->toBe(ChartPeriod::Monthly);
+
+    $telemetry = new SyncTelemetrySnapshotData(
+        apiCalls: 2,
+        cacheHits: 1,
+        apiCallsByMethod: ['user.getinfo' => 1],
+        dbQueries: 5,
+        dbQueriesByType: ['select' => 5],
+    );
+
+    $defaultSummary = new SyncRunSummaryData(
+        user: 'testuser',
+        limit: 20,
+        registeredAt: 1704067200,
+        totalCharts: 1,
+        syncedCount: 1,
+        skippedCount: 0,
+        emptyCount: 0,
+        failedCount: 0,
+        elapsedSeconds: 0.25,
+        telemetry: $telemetry,
+    );
+
+    $monthlySummary = new SyncRunSummaryData(
+        user: 'testuser',
+        limit: 20,
+        registeredAt: 1704067200,
+        totalCharts: 1,
+        syncedCount: 1,
+        skippedCount: 0,
+        emptyCount: 0,
+        failedCount: 0,
+        elapsedSeconds: 0.25,
+        telemetry: $telemetry,
+        period: ChartPeriod::Monthly,
+    );
+
+    expect($defaultSummary->period)->toBe(ChartPeriod::Weekly)
+        ->and($monthlySummary->period)->toBe(ChartPeriod::Monthly);
 });
