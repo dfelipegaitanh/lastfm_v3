@@ -29,7 +29,7 @@
 
 | Tabla | Modelo (`App\Models\*`) | Columnas clave | Índices / Restricciones |
 | :--- | :--- | :--- | :--- |
-| `last_fm_charts` | `LastFmChart` (`#[WithoutTimestamps]`) | `id`, `from` (VARCHAR, cast `datetime`), `to` (VARCHAR, cast `datetime`), `user`, `synced` (bool, cast `boolean`), `play_count_limit` (int) | **UNIQUE `lfm_charts_user_from_limit_unique` (`user`, `from`, `play_count_limit`)** |
+| `last_fm_charts` | `LastFmChart` (`#[WithoutTimestamps]`) | `id`, `from` (VARCHAR, cast `datetime`), `to` (VARCHAR, cast `datetime`), `user`, `synced` (bool, cast `boolean`), `play_count_limit` (int), `period` (`varchar(16)`, default `'weekly'`, cast `ChartPeriod`) | **UNIQUE `lfm_charts_user_period_from_limit_unique` (`user`, `period`, `from`, `play_count_limit`)** *(migración `2026_12_12_000002`)* |
 | `last_fm_artists` | `LastFmArtist` | `id`, `name`, `mbid` (nullable), timestamps | UNIQUE `lfm_artists_name_unique` (`name`) |
 | `last_fm_albums` | `LastFmAlbum` | `id`, `last_fm_artist_id`, `name`, `mbid` (nullable), timestamps | UNIQUE `lfm_albums_artist_name_unique` (`last_fm_artist_id`, `name`) *(migración `2026_12_04_000001`)* |
 | `last_fm_tracks` | `LastFmTrack` | `id`, `last_fm_artist_id`, `last_fm_album_id`, `name`, `mbid` (nullable), `needs_review` (bool, default `false`, cast `boolean`), timestamps | UNIQUE `lfm_tracks_artist_album_name_unique` (`last_fm_artist_id`, `last_fm_album_id`, `name`) + INDEX `lfm_tracks_artist_name_index` (`last_fm_artist_id`, `name`) + INDEX `lfm_tracks_needs_review_index` (`needs_review`) *(migración `2026_12_12_000001`)* |
@@ -38,7 +38,7 @@
 | `last_fm_tag_last_fm_track` | *(pivot)* | `id`, `last_fm_tag_id`, `last_fm_track_id`, timestamps | UNIQUE `lfm_tag_track_unique` (`last_fm_tag_id`, `last_fm_track_id`); FKs con `cascadeOnDelete` |
 
 ### Invariantes de dominio que nunca se pueden violar
-1. **`play_count_limit` es parte de la identidad de cada semana.** Toda consulta sobre `last_fm_charts` debe filtrar por `user` + `play_count_limit` (como `LastFmChart::existingCharts($user, $limit)`), o mezclará rankings de límites distintos.
+1. **`play_count_limit` y `period` son parte de la identidad de cada chart.** Toda consulta sobre `last_fm_charts` debe filtrar por `user` + `play_count_limit` + `period` (como `LastFmChart::existingCharts($user, $limit, $period)`), o mezclará rankings de límites o granularidades distintas.
 2. **`from` y `to` son columnas VARCHAR con cast `datetime:Y-m-d H:i:s`.** Comparar siempre usando `$chart->from->timestamp`, nunca comparando strings crudos.
 3. **Solo el pivot `last_fm_tag_last_fm_track` tiene FKs reales.** Las demás relaciones (`foreignIdFor`) no tienen constraint en BD; la integridad referencial depende del código.
 4. **Prohibido crear tablas o modelos paralelos genéricos** (`artists`, `tracks`, `charts`). Todo el dominio usa prefijo `last_fm_` / `LastFm*`.
@@ -53,7 +53,7 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
 3. **Orquestación (`SyncUserWeeklyChartsAction`):** desacoplada de CLI, obtiene tracks con `LastFmClient::getWeeklyTrackList()`, hidrata `ChartTrackEntryData`, aplica el filtro de negocio `$entry->rank >= 1 && $entry->rank <= $limit`, crea instancias frescas por corrida (cero estado `static`) de `LastFmSyncTelemetry`, `TrackMetadataResolver` y `ChartCatalogWriter`; maneja errores por semana con `try/catch (Throwable)` + `Log::error`.
 4. **Resolución 3 niveles (`TrackMetadataResolver`):** memoria de la corrida → 1 query batch en BD local (`last_fm_tracks` + relaciones) → `LastFmClient::getTrackInfoBatch()` (`resolveBatch()` con `Http::pool()` concurrente) e hidrata `TrackMetadataData` solo para tracks desconocidos.
 5. **Persistencia set-based O(1) (`ChartCatalogWriter`):** dentro de `DB::transaction()`, bulk `insertOrIgnore` + 1 `SELECT` por entidad (`LastFmArtist`, `LastFmAlbum`, `LastFmTrack`, `LastFmTag`, sin `mbid` en criterio único), `insertOrIgnore` batch en pivot, `upsert` deduplicado en `last_fm_track_playcounts` y `$chart->markAsSynced()` atómico.
-6. **DTOs, Enum & Excepción:** `app/Data/LastFm/*` (8 `final readonly` DTOs), `app/Enums/LastFm/ChartSyncStatus.php` (`ChartSyncStatus` enum) y `app/Exceptions/LastFmApiException.php`.
+6. **DTOs, Enums & Excepción:** `app/Data/LastFm/*` (8 `final readonly` DTOs), `app/Enums/LastFm/ChartSyncStatus.php` (`ChartSyncStatus`), `app/Enums/LastFm/ChartPeriod.php` (`ChartPeriod`: `Monthly = 'monthly'`, `Weekly = 'weekly'`) y `app/Exceptions/LastFmApiException.php`.
 
 ## 5. Cliente HTTP, API Last.fm y Caché (`App\Clients\LastFmClient`)
 
@@ -80,7 +80,7 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
 
 - **Reset (`database/seeders/ResetLastFm.php`):** llamado por `DatabaseSeeder`. Hace `TRUNCATE` de las 7 tablas `last_fm_*` dentro de `Schema::withoutForeignKeyConstraints()`. No toca `users` ni la caché. Debe actualizarse si una migración agrega o elimina una tabla del dominio.
 - **Rutas (`routes/web.php`):** solo existe `GET /` (`name('home')`) devolviendo `Inertia::render('welcome')` (directorio estático actual funcional, sin props de backend).
-- **Tests:** `phpunit.xml` corre `Unit`, `Feature` y `Browser` (`tests/Browser`) con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Suite Pest activa: `95` tests (`777` assertions) — `HomePageTest`, `HomePageBrowserTest`, `LastFmChartModelTest`, suite Last.fm (`tests/{Unit,Feature}/LastFm/*`, `14` fixtures) y suite Deezer (`tests/{Unit,Feature}/Deezer/*`, `17` fixtures en `tests/Fixtures/Deezer/`). *(Nota: la suite `Browser` consume `public/build/`, ejecutar `npm run build` tras cambios en `resources/`).*
+- **Tests:** `phpunit.xml` corre `Unit`, `Feature` y `Browser` (`tests/Browser`) con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Suite Pest activa: `96` tests (`794` assertions) — `HomePageTest`, `HomePageBrowserTest`, `LastFmChartModelTest`, suite Last.fm (`tests/{Unit,Feature}/LastFm/*`, `14` fixtures) y suite Deezer (`tests/{Unit,Feature}/Deezer/*`, `17` fixtures en `tests/Fixtures/Deezer/`). *(Nota: la suite `Browser` consume `public/build/`, ejecutar `npm run build` tras cambios en `resources/`).*
 
 ## 7. Comandos Prohibidos sin Aprobación Explícita del Usuario
 

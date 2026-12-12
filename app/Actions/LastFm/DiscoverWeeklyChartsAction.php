@@ -7,6 +7,7 @@ namespace App\Actions\LastFm;
 use App\Clients\LastFmClient;
 use App\Data\LastFm\ChartWindowData;
 use App\Data\LastFm\UserChartWindowsData;
+use App\Enums\LastFm\ChartPeriod;
 
 final class DiscoverWeeklyChartsAction
 {
@@ -25,6 +26,7 @@ final class DiscoverWeeklyChartsAction
         return new UserChartWindowsData(
             profile: $profile,
             windows: $windows,
+            period: ChartPeriod::Weekly,
         );
     }
 }

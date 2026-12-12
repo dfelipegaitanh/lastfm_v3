@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\LastFm\ChartPeriod;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
@@ -13,25 +14,27 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 
 #[WithoutTimestamps]
-#[Fillable(['from', 'to', 'user', 'synced', 'play_count_limit'])]
+#[Fillable(['from', 'to', 'user', 'synced', 'play_count_limit', 'period'])]
 #[Hidden(['created_at', 'updated_at'])]
 final class LastFmChart extends Model
 {
-    public static function existingCharts(string $user, int $limit): Collection
+    public static function existingCharts(string $user, int $limit, ChartPeriod $period = ChartPeriod::Weekly): Collection
     {
         return self::where('user', $user)
             ->where('play_count_limit', $limit)
+            ->where('period', $period->value)
             ->get()
             ->keyBy(fn (self $c): int => $c->from->timestamp);
     }
 
-    public static function forChart(string|int $from, string|int $to, int $limit, string $user): static
+    public static function forChart(string|int $from, string|int $to, int $limit, string $user, ChartPeriod $period = ChartPeriod::Weekly): static
     {
         return self::create([
             'from' => $from,
             'to' => $to,
             'user' => $user,
             'play_count_limit' => $limit,
+            'period' => $period,
         ]);
     }
 
@@ -60,8 +63,9 @@ final class LastFmChart extends Model
     {
         return [
             'from' => 'datetime:Y-m-d H:i:s',
-            'to' => 'datetime:Y-m-d H:i:s',
+            'period' => ChartPeriod::class,
             'synced' => 'boolean',
+            'to' => 'datetime:Y-m-d H:i:s',
         ];
     }
 }
