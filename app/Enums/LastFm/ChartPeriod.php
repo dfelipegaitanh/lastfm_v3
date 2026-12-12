@@ -8,4 +8,5 @@ enum ChartPeriod: string
 {
     case Monthly = 'monthly';
     case Weekly = 'weekly';
+    case Yearly = 'yearly';
 }

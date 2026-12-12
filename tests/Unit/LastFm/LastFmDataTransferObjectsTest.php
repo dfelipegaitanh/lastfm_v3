@@ -164,7 +164,8 @@ it('composes EnrichedChartTrackData with entry and metadata without presentation
 it('exposes ChartPeriod values and defaults UserChartWindowsData and SyncRunSummaryData period to weekly while supporting monthly', function (): void {
     expect(ChartPeriod::Weekly->value)->toBe('weekly')
         ->and(ChartPeriod::Monthly->value)->toBe('monthly')
-        ->and(ChartPeriod::cases())->toBe([ChartPeriod::Monthly, ChartPeriod::Weekly]);
+        ->and(ChartPeriod::Yearly->value)->toBe('yearly')
+        ->and(ChartPeriod::cases())->toBe([ChartPeriod::Monthly, ChartPeriod::Weekly, ChartPeriod::Yearly]);
 
     $profile = new UserProfileData('testuser', 1704067200);
     $windows = new Collection([new ChartWindowData(1704067200, 1704672000)]);

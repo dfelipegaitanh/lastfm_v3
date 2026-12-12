@@ -16,6 +16,7 @@
 | `LASTFM_USER` | `services.lastfm.user` | `svigle` | `LastFmClient::getDefaultUser()` y usuario por defecto de `lastfm:sync-weekly`. |
 | `LASTFM_API_URL` | `services.lastfm.url` | `http://ws.audioscrobbler.com/2.0/` | Base URL de `LastFmClient`. |
 | `LASTFM_TOP_SONGS` | `services.lastfm.top_songs` | `20` | `--limit` por defecto en `lastfm:sync-weekly` → se guarda como `last_fm_charts.play_count_limit`. |
+| `LASTFM_TOP_SONGS_BY_MONTH` | `services.lastfm.top_songs_by_month` | `50` | `--limit` por defecto en `lastfm:sync-monthly` (`SyncMonthlyCharts`). |
 | `LASTFM_SHOW_LOGS` | `services.lastfm.show_logs` | `false` | Activa `trackDbQueries` (`DB::listen`) y tabla de telemetría en `SyncWeeklyCharts`. |
 | `DEEZER_API_URL` | `services.deezer.url` | `https://api.deezer.com` | Base URL de `DeezerClient`. |
 | `DEEZER_OAUTH_URL` | `services.deezer.oauth_url` | `https://connect.deezer.com/oauth` | Base URL OAuth (`auth.php` / `access_token.php`). |
@@ -53,7 +54,12 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
 3. **Orquestación (`SyncUserWeeklyChartsAction`):** desacoplada de CLI, obtiene tracks con `LastFmClient::getWeeklyTrackList()`, hidrata `ChartTrackEntryData`, aplica el filtro de negocio `$entry->rank >= 1 && $entry->rank <= $limit`, crea instancias frescas por corrida (cero estado `static`) de `LastFmSyncTelemetry`, `TrackMetadataResolver` y `ChartCatalogWriter`; maneja errores por semana con `try/catch (Throwable)` + `Log::error`.
 4. **Resolución 3 niveles (`TrackMetadataResolver`):** memoria de la corrida → 1 query batch en BD local (`last_fm_tracks` + relaciones) → `LastFmClient::getTrackInfoBatch()` (`resolveBatch()` con `Http::pool()` concurrente) e hidrata `TrackMetadataData` solo para tracks desconocidos.
 5. **Persistencia set-based O(1) (`ChartCatalogWriter`):** dentro de `DB::transaction()`, bulk `insertOrIgnore` + 1 `SELECT` por entidad (`LastFmArtist`, `LastFmAlbum`, `LastFmTrack`, `LastFmTag`, sin `mbid` en criterio único), `insertOrIgnore` batch en pivot, `upsert` deduplicado en `last_fm_track_playcounts` y `$chart->markAsSynced()` atómico.
-6. **DTOs, Enums & Excepción:** `app/Data/LastFm/*` (8 `final readonly` DTOs), `app/Enums/LastFm/ChartSyncStatus.php` (`ChartSyncStatus`), `app/Enums/LastFm/ChartPeriod.php` (`ChartPeriod`: `Monthly = 'monthly'`, `Weekly = 'weekly'`) y `app/Exceptions/LastFmApiException.php`.
+6. **DTOs, Enums & Excepción:** `app/Data/LastFm/*` (8 `final readonly` DTOs), `app/Enums/LastFm/ChartSyncStatus.php` (`ChartSyncStatus`), `app/Enums/LastFm/ChartPeriod.php` (`ChartPeriod`: `Monthly = 'monthly'`, `Weekly = 'weekly'`, `Yearly = 'yearly'`) y `app/Exceptions/LastFmApiException.php`.
+
+## 4b. Sync Mensual (WIP): `SyncMonthlyCharts` (`lastfm:sync-monthly`)
+
+- **Descubrimiento (`DiscoverMonthlyChartsAction`):** usa `LastFmClient::getUserInfo($user)` y construye ventanas mensuales completas en **UTC** (`CarbonImmutable::createFromTimestampUTC($profile->registeredAt)->startOfMonth()`), iterando mes a mes (`addMonthNoOverflow()`) con `startOfMonth()->timestamp`..`endOfMonth()->timestamp` mientras `$cursor->lt(CarbonImmutable::now('UTC')->startOfMonth())` (omite el mes actual incompleto para no cachear ni marcar `synced = true` datos parciales). Retorna `UserChartWindowsData(..., period: ChartPeriod::Monthly)`.
+- **Pendiente:** implementar `SyncUserMonthlyChartsAction` (stub en `app/Actions/LastFm/SyncUserMonthlyChartsAction.php`) y completar `SyncMonthlyCharts` (`app/Console/Commands/SyncMonthlyCharts.php`).
 
 ## 5. Cliente HTTP, API Last.fm y Caché (`App\Clients\LastFmClient`)
 
@@ -80,7 +86,7 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
 
 - **Reset (`database/seeders/ResetLastFm.php`):** llamado por `DatabaseSeeder`. Hace `TRUNCATE` de las 7 tablas `last_fm_*` dentro de `Schema::withoutForeignKeyConstraints()`. No toca `users` ni la caché. Debe actualizarse si una migración agrega o elimina una tabla del dominio.
 - **Rutas (`routes/web.php`):** solo existe `GET /` (`name('home')`) devolviendo `Inertia::render('welcome')` (directorio estático actual funcional, sin props de backend).
-- **Tests:** `phpunit.xml` corre `Unit`, `Feature` y `Browser` (`tests/Browser`) con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Suite Pest activa: `96` tests (`794` assertions) — `HomePageTest`, `HomePageBrowserTest`, `LastFmChartModelTest`, suite Last.fm (`tests/{Unit,Feature}/LastFm/*`, `14` fixtures) y suite Deezer (`tests/{Unit,Feature}/Deezer/*`, `17` fixtures en `tests/Fixtures/Deezer/`). *(Nota: la suite `Browser` consume `public/build/`, ejecutar `npm run build` tras cambios en `resources/`).*
+- **Tests:** `phpunit.xml` corre `Unit`, `Feature` y `Browser` (`tests/Browser`) con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Suite Pest activa: `99` tests (`806` assertions) — `HomePageTest`, `HomePageBrowserTest`, `LastFmChartModelTest`, suite Last.fm (`tests/{Unit,Feature}/LastFm/*`, `14` fixtures) y suite Deezer (`tests/{Unit,Feature}/Deezer/*`, `17` fixtures en `tests/Fixtures/Deezer/`). *(Nota: la suite `Browser` consume `public/build/`, ejecutar `npm run build` tras cambios en `resources/`).*
 
 ## 7. Comandos Prohibidos sin Aprobación Explícita del Usuario
 

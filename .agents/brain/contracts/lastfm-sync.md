@@ -40,7 +40,7 @@ Todos `declare(strict_types=1);` y `final readonly class` (o `enum`):
 - `App\Data\LastFm\ChartTrackEntryData` (`artist`, `?string $artistMbid`, `track`, `?string $trackMbid`, `playcount`, `rank`, `lookupKey()` — normaliza `""` a `null`)
 - `App\Data\LastFm\TrackMetadataData` (`UNKNOWN_ALBUM = 'Unknown Album'`, `album`, `?string $albumMbid`, `tags`, `bool $needsReview = false`, `unknown(bool $needsReview = false)`, `fromApi()`)
 - `App\Data\LastFm\EnrichedChartTrackData` (`entry`, `metadata` — sin métodos de presentación CLI)
-- `App\Enums\LastFm\ChartPeriod` (`Monthly = 'monthly'`, `Weekly = 'weekly'`)
+- `App\Enums\LastFm\ChartPeriod` (`Monthly = 'monthly'`, `Weekly = 'weekly'`, `Yearly = 'yearly'`)
 - `App\Enums\LastFm\ChartSyncStatus` (`Synced`, `AlreadySynced`, `Empty`, `Failed`)
 - `App\Data\LastFm\ChartSyncResultData` (`chart`, `status`, `tracks`, `errorMessage`)
 - `App\Data\LastFm\SyncTelemetrySnapshotData` (`apiCalls`, `cacheHits`, `apiCallsByMethod`, `dbQueries`, `dbQueriesByType`)
@@ -72,3 +72,4 @@ Todos `declare(strict_types=1);` y `final readonly class` (o `enum`):
 - **`TrackMetadataResolver`:** resolución en 3 niveles por corrida (RAM → BD batch chunk `400` leyendo `needs_review` y reutilizando tracks ya guardados aunque `needs_review = true` para evitar repetir llamadas API cada semana → `getTrackInfoBatch()` + hidratación `TrackMetadataData`). Si `artist` o `track` llegan vacíos, retorna `TrackMetadataData::unknown(needsReview: true)`.
 - **`ChartCatalogWriter`:** persistencia set-based `O(1)` dentro de `DB::transaction()` (`insertOrIgnore` + `SELECT` + `upsert` + `$chart->markAsSynced()`), persistiendo `needs_review` en `last_fm_tracks` tanto en `syncTracks()` como en `resolveTrackId()`.
 - **`DiscoverWeeklyChartsAction`** + **`SyncUserWeeklyChartsAction`** + **`SyncWeeklyCharts`** (`#[Signature('lastfm:sync-weekly {user?} {--limit=}')]`).
+- **`DiscoverMonthlyChartsAction`** (ventanas mensuales completas en UTC omitiendo el mes actual incompleto) + **`SyncUserMonthlyChartsAction`** *(stub)* + **`SyncMonthlyCharts`** (`#[Signature('lastfm:sync-monthly {user?} {--limit=}')]`, pendiente de completar).
