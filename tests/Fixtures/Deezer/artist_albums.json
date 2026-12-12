@@ -1,0 +1,38 @@
+{
+  "data": [
+    {
+      "id": 302127,
+      "title": "Discovery",
+      "link": "https://www.deezer.com/album/302127",
+      "cover": "https://api.deezer.com/album/302127/image",
+      "cover_medium": "https://e-cdns-images.dzcdn.net/images/cover/2e018122cb56986277102d2041a592c8/250x250-000000-80-0-0.jpg",
+      "cover_big": "https://e-cdns-images.dzcdn.net/images/cover/2e018122cb56986277102d2041a592c8/500x500-000000-80-0-0.jpg",
+      "md5_image": "2e018122cb56986277102d2041a592c8",
+      "genre_id": 113,
+      "fans": 254100,
+      "release_date": "2001-03-07",
+      "record_type": "album",
+      "tracklist": "https://api.deezer.com/album/302127/tracks",
+      "explicit_lyrics": false,
+      "type": "album"
+    },
+    {
+      "id": 301775,
+      "title": "Homework",
+      "link": "https://www.deezer.com/album/301775",
+      "cover": "https://api.deezer.com/album/301775/image",
+      "cover_medium": "https://e-cdns-images.dzcdn.net/images/cover/5d2e9e9b0a0a0a0a0a0a0a0a0a0a0a0a/250x250-000000-80-0-0.jpg",
+      "cover_big": "https://e-cdns-images.dzcdn.net/images/cover/5d2e9e9b0a0a0a0a0a0a0a0a0a0a0a0a/500x500-000000-80-0-0.jpg",
+      "md5_image": "5d2e9e9b0a0a0a0a0a0a0a0a0a0a0a0a",
+      "genre_id": 113,
+      "fans": 180500,
+      "release_date": "1997-01-20",
+      "record_type": "album",
+      "tracklist": "https://api.deezer.com/album/301775/tracks",
+      "explicit_lyrics": false,
+      "type": "album"
+    }
+  ],
+  "total": 2,
+  "prev": "https://api.deezer.com/artist/27/albums?index=0"
+}

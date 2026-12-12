@@ -1,0 +1,18 @@
+{
+  "data": [
+    {
+      "id": 399,
+      "name": "Radiohead",
+      "link": "https://www.deezer.com/artist/399",
+      "picture": "https://api.deezer.com/artist/399/image",
+      "picture_medium": "https://e-cdns-images.dzcdn.net/images/artist/radiohead/250x250.jpg",
+      "picture_big": "https://e-cdns-images.dzcdn.net/images/artist/radiohead/500x500.jpg",
+      "nb_album": 28,
+      "nb_fan": 3912000,
+      "radio": true,
+      "tracklist": "https://api.deezer.com/artist/399/top?limit=50",
+      "type": "artist"
+    }
+  ],
+  "total": 1
+}

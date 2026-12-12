@@ -1,0 +1,24 @@
+{
+  "data": [
+    {
+      "id": 908622995,
+      "title": "Weekly Last.fm Favorites",
+      "duration": 544,
+      "public": true,
+      "collaborative": false,
+      "nb_tracks": 2,
+      "fans": 12,
+      "link": "https://www.deezer.com/playlist/908622995",
+      "picture": "https://api.deezer.com/playlist/908622995/image",
+      "checksum": "ff00ee11dd22",
+      "tracklist": "https://api.deezer.com/playlist/908622995/tracks",
+      "creator": {
+        "id": 778899,
+        "name": "Felipe",
+        "type": "user"
+      },
+      "type": "playlist"
+    }
+  ],
+  "total": 1
+}

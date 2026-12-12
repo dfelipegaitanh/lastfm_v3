@@ -17,8 +17,13 @@
 | `LASTFM_API_URL` | `services.lastfm.url` | `http://ws.audioscrobbler.com/2.0/` | Base URL de `LastFmClient`. |
 | `LASTFM_TOP_SONGS` | `services.lastfm.top_songs` | `20` | `--limit` por defecto en `lastfm:sync-weekly` → se guarda como `last_fm_charts.play_count_limit`. |
 | `LASTFM_SHOW_LOGS` | `services.lastfm.show_logs` | `false` | Activa `trackDbQueries` (`DB::listen`) y tabla de telemetría en `SyncWeeklyCharts`. |
+| `DEEZER_API_URL` | `services.deezer.url` | `https://api.deezer.com` | Base URL de `DeezerClient`. |
+| `DEEZER_OAUTH_URL` | `services.deezer.oauth_url` | `https://connect.deezer.com/oauth` | Base URL OAuth (`auth.php` / `access_token.php`). |
+| `DEEZER_APP_ID` / `SECRET` / `REDIRECT_URI` | `services.deezer.app_id`, `app_secret`, `redirect_uri` | `null` | Credenciales OAuth de Deezer. **Secretos: jamás imprimir ni loguear.** |
+| `DEEZER_ACCESS_TOKEN` / `USER_ID` | `services.deezer.access_token`, `user_id` | `null` / `me` | Token por defecto y usuario destino en mutaciones de playlist. |
+| `DEEZER_CACHE_TTL` | `services.deezer.cache_ttl` | `86400` | TTL en segundos para caché `deezer:*` (`0` desactiva lectura/escritura). |
 
-- Leer **siempre** con `config('services.lastfm.*')`. Prohibido `env()` fuera de `config/`.
+- Leer **siempre** con `config('services.lastfm.*')` o `config('services.deezer.*')`. Prohibido `env()` fuera de `config/`.
 
 ## 3. Esquema Real de Base de Datos (7 tablas de dominio `last_fm_*`)
 
@@ -64,11 +69,18 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
 - **Quirks JSON de Last.fm:** las claves usan `#text` y `@attr` (p. ej. `artist.#text`, `@attr.rank`), y campos numéricos (`playcount`, `rank`, `unixtime`) llegan como strings → castear explícitamente a `int`. Los ejemplos completos de respuestas viven como fixtures en `tests/Fixtures/LastFm/`, no en el Brain.
 - Todo consumo externo pasa por `app/Clients/<Servicio>Client.php`, nunca `Http::` suelto en Actions o Controllers.
 
+## 5b. Cliente HTTP y API Deezer (`App\Clients\DeezerClient`)
+
+- **Contrato e integración:** `.agents/brain/contracts/deezer-client.md` y `docs/deezer-integration.md`.
+- **Singleton y Soporte:** `DeezerServiceProvider` (registrado en `bootstrap/providers.php`), `App\Exceptions\DeezerApiException` (`isQuotaExceeded()`, `isNotFound()`, `isAuthError()`), `App\Enums\Deezer\DeezerSearchOrder` y 6 DTOs `final readonly` en `app/Data/Deezer/` (`DeezerArtistData`, `DeezerAlbumData`, `DeezerTrackData`, `DeezerPlaylistData`, `DeezerPaginatedResultData`, `DeezerOAuthTokenData`).
+- **Transporte y Caché (`deezer:*`):** `GET` REST usa `retry(2, 200, throw: false)` y caché con TTL `services.deezer.cache_ttl` (`Cache::put()`); `POST`/`DELETE` y `exchangeAuthorizationCode()` omiten `retry()` y nunca cachean. `getPlaylist()`, `getPlaylistTracks()` y `getUserPlaylists()` usan `cache: false`. `sanitizeParams()` elimina `access_token`, `secret` y `code`.
+- **Métodos activos:** Track (`getTrack`), Album (`getAlbum`, `getAlbumTracks`), Artist (`getArtist`, `getArtistTopTracks`, `getArtistAlbums`), Search (`search`, `searchTracks`, `searchTrackByMetadata`, `searchTracksBatch` con `Http::pool()` `concurrency: 5`, `searchAlbums`, `searchArtists`, `searchPlaylists`), Playlist (`getPlaylist`, `getPlaylistTracks`, `getUserPlaylists`, `createPlaylist`, `updatePlaylist`, `deletePlaylist`, `addTracksToPlaylist`, `removeTracksFromPlaylist` en lotes de `50`) y OAuth (`getAuthorizationUrl`, `exchangeAuthorizationCode`). *(Nota: portal Deezer mantiene bloqueada la creación de nuevas Apps OAuth desde 2024; catálogo público funciona sin token).*
+
 ## 6. Reset de Datos y Rutas Actuales
 
 - **Reset (`database/seeders/ResetLastFm.php`):** llamado por `DatabaseSeeder`. Hace `TRUNCATE` de las 7 tablas `last_fm_*` dentro de `Schema::withoutForeignKeyConstraints()`. No toca `users` ni la caché. Debe actualizarse si una migración agrega o elimina una tabla del dominio.
 - **Rutas (`routes/web.php`):** solo existe `GET /` (`name('home')`) devolviendo `Inertia::render('welcome')` (directorio estático actual funcional, sin props de backend).
-- **Tests:** `phpunit.xml` corre `Unit`, `Feature` y `Browser` (`tests/Browser`) con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Suite Pest activa: `70` tests (`562` assertions) — `HomePageTest`, `HomePageBrowserTest`, `LastFmChartModelTest` y la suite de dominio (`tests/Unit/LastFm/*` y `tests/Feature/LastFm/*`), con `14` fixtures compartidos en `tests/Fixtures/LastFm/`. *(Nota: la suite `Browser` consume `public/build/`, ejecutar `npm run build` tras cambios en `resources/`).*
+- **Tests:** `phpunit.xml` corre `Unit`, `Feature` y `Browser` (`tests/Browser`) con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Suite Pest activa: `95` tests (`777` assertions) — `HomePageTest`, `HomePageBrowserTest`, `LastFmChartModelTest`, suite Last.fm (`tests/{Unit,Feature}/LastFm/*`, `14` fixtures) y suite Deezer (`tests/{Unit,Feature}/Deezer/*`, `17` fixtures en `tests/Fixtures/Deezer/`). *(Nota: la suite `Browser` consume `public/build/`, ejecutar `npm run build` tras cambios en `resources/`).*
 
 ## 7. Comandos Prohibidos sin Aprobación Explícita del Usuario
 

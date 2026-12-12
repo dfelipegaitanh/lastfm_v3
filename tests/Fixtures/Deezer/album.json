@@ -1,0 +1,66 @@
+{
+  "id": 302127,
+  "title": "Discovery",
+  "upc": "724384960650",
+  "link": "https://www.deezer.com/album/302127",
+  "share": "https://www.deezer.com/album/302127",
+  "cover": "https://api.deezer.com/album/302127/image",
+  "cover_medium": "https://e-cdns-images.dzcdn.net/images/cover/2e018122cb56986277102d2041a592c8/250x250-000000-80-0-0.jpg",
+  "cover_big": "https://e-cdns-images.dzcdn.net/images/cover/2e018122cb56986277102d2041a592c8/500x500-000000-80-0-0.jpg",
+  "md5_image": "2e018122cb56986277102d2041a592c8",
+  "genre_id": 113,
+  "nb_tracks": 14,
+  "duration": 3660,
+  "fans": 254100,
+  "release_date": "2001-03-07",
+  "record_type": "album",
+  "available": true,
+  "tracklist": "https://api.deezer.com/album/302127/tracks",
+  "explicit_lyrics": false,
+  "artist": {
+    "id": 27,
+    "name": "Daft Punk",
+    "picture": "https://api.deezer.com/artist/27/image",
+    "picture_medium": "https://e-cdns-images.dzcdn.net/images/artist/f2bc007e9133c946ac3c3907ddc5d2ea/250x250-000000-80-0-0.jpg",
+    "picture_big": "https://e-cdns-images.dzcdn.net/images/artist/f2bc007e9133c946ac3c3907ddc5d2ea/500x500-000000-80-0-0.jpg",
+    "tracklist": "https://api.deezer.com/artist/27/top?limit=50",
+    "type": "artist"
+  },
+  "tracks": {
+    "data": [
+      {
+        "id": 3135553,
+        "title": "One More Time",
+        "title_short": "One More Time",
+        "link": "https://www.deezer.com/track/3135553",
+        "duration": 320,
+        "rank": 985000,
+        "explicit_lyrics": false,
+        "preview": "https://cdns-preview-e.dzcdn.net/stream/one-more-time.mp3",
+        "md5_image": "2e018122cb56986277102d2041a592c8",
+        "artist": {
+          "id": 27,
+          "name": "Daft Punk"
+        },
+        "type": "track"
+      },
+      {
+        "id": 3135554,
+        "title": "Aerodynamic",
+        "title_short": "Aerodynamic",
+        "link": "https://www.deezer.com/track/3135554",
+        "duration": 212,
+        "rank": 872000,
+        "explicit_lyrics": false,
+        "preview": "https://cdns-preview-e.dzcdn.net/stream/aerodynamic.mp3",
+        "md5_image": "2e018122cb56986277102d2041a592c8",
+        "artist": {
+          "id": 27,
+          "name": "Daft Punk"
+        },
+        "type": "track"
+      }
+    ]
+  },
+  "type": "album"
+}

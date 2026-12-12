@@ -46,4 +46,15 @@ return [
         'show_logs' => env('LASTFM_SHOW_LOGS', false),
     ],
 
+    'deezer' => [
+        'url' => env('DEEZER_API_URL', 'https://api.deezer.com'),
+        'oauth_url' => env('DEEZER_OAUTH_URL', 'https://connect.deezer.com/oauth'),
+        'app_id' => env('DEEZER_APP_ID'),
+        'app_secret' => env('DEEZER_APP_SECRET'),
+        'redirect_uri' => env('DEEZER_REDIRECT_URI'),
+        'access_token' => env('DEEZER_ACCESS_TOKEN'),
+        'user_id' => env('DEEZER_USER_ID', 'me'),
+        'cache_ttl' => (int) env('DEEZER_CACHE_TTL', 86400),
+    ],
+
 ];

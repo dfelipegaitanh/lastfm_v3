@@ -1,0 +1,34 @@
+{
+  "data": [
+    {
+      "id": 3135556,
+      "readable": true,
+      "title": "Harder, Better, Faster, Stronger",
+      "title_short": "Harder, Better, Faster, Stronger",
+      "link": "https://www.deezer.com/track/3135556",
+      "duration": 224,
+      "rank": 943120,
+      "explicit_lyrics": false,
+      "preview": "https://cdns-preview-d.dzcdn.net/stream/hbffs.mp3",
+      "md5_image": "2e018122cb56986277102d2041a592c8",
+      "artist": {
+        "id": 27,
+        "name": "Daft Punk",
+        "tracklist": "https://api.deezer.com/artist/27/top?limit=50",
+        "type": "artist"
+      },
+      "album": {
+        "id": 302127,
+        "title": "Discovery",
+        "cover": "https://api.deezer.com/album/302127/image",
+        "cover_medium": "https://e-cdns-images.dzcdn.net/images/cover/2e018122cb56986277102d2041a592c8/250x250-000000-80-0-0.jpg",
+        "cover_big": "https://e-cdns-images.dzcdn.net/images/cover/2e018122cb56986277102d2041a592c8/500x500-000000-80-0-0.jpg",
+        "md5_image": "2e018122cb56986277102d2041a592c8",
+        "tracklist": "https://api.deezer.com/album/302127/tracks",
+        "type": "album"
+      },
+      "type": "track"
+    }
+  ],
+  "total": 50
+}
