@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace App\Data\LastFm;
 
 use function is_array;
+use function is_numeric;
 use function is_string;
 
-final readonly class LastFmUserProfileData
+final readonly class UserProfileData
 {
     public function __construct(
         public string $username,
@@ -28,13 +29,18 @@ final readonly class LastFmUserProfileData
             ? mb_trim($rawUsername)
             : $fallbackUsername;
 
-        $rawRegistered = data_get($user, 'registered.unixtime')
-            ?? data_get($user, 'registered.#text')
-            ?? 0;
+        $unixtime = data_get($user, 'registered.unixtime');
+        $text = data_get($user, 'registered.#text');
+
+        $registeredAt = match (true) {
+            is_numeric($unixtime) => (int) $unixtime,
+            is_numeric($text) => (int) $text,
+            default => 0,
+        };
 
         return new self(
             username: $username,
-            registeredAt: (int) $rawRegistered,
+            registeredAt: $registeredAt,
         );
     }
 }

@@ -6,9 +6,7 @@ namespace App\Actions\LastFm;
 
 use App\Clients\LastFmClient;
 use App\Data\LastFm\ChartWindowData;
-use App\Data\LastFm\DiscoveredChartsData;
-use App\Data\LastFm\LastFmUserProfileData;
-use Illuminate\Support\Collection;
+use App\Data\LastFm\UserChartWindowsData;
 
 final class DiscoverWeeklyChartsAction
 {
@@ -16,17 +14,15 @@ final class DiscoverWeeklyChartsAction
         private readonly LastFmClient $client,
     ) {}
 
-    public function execute(string $user): DiscoveredChartsData
+    public function execute(string $user): UserChartWindowsData
     {
-        $rawProfile = $this->client->getUserInfo($user);
-        $profile = LastFmUserProfileData::fromApi($rawProfile, $user);
+        $profile = $this->client->getUserInfo($user);
 
-        $windows = Collection::make($this->client->getWeeklyChartList($user))
-            ->map(static fn (array $item): ChartWindowData => ChartWindowData::fromApi($item))
+        $windows = $this->client->getWeeklyChartList($user)
             ->filter(static fn (ChartWindowData $window): bool => $window->isOnOrAfter($profile->registeredAt))
             ->values();
 
-        return new DiscoveredChartsData(
+        return new UserChartWindowsData(
             profile: $profile,
             windows: $windows,
         );

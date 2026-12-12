@@ -66,7 +66,7 @@ it('syncs eligible weeks via lastfm:sync-weekly, respects user and limit, and ca
         ->and(LastFmTrackPlaycounts::query()->count())->toBe(2);
 
     // Confirm track metadata cache key exists while chart list remains uncached.
-    $trackCacheKey = LastFmClient::cacheKey('track.getinfo', ['artist' => 'Radiohead', 'track' => 'Creep']);
+    $trackCacheKey = LastFmClient::cacheKey('track.getinfo', ['artist' => 'Radiohead', 'track' => 'Creep', 'autocorrect' => 1]);
     $chartListCacheKey = LastFmClient::cacheKey('user.getweeklychartlist', ['user' => 'customuser']);
 
     expect(Cache::has($trackCacheKey))->toBeTrue()
@@ -111,7 +111,7 @@ it('returns FAILURE exit code with zero HTTP calls when no user is provided or c
     Http::fake();
 
     $this->artisan('lastfm:sync-weekly')
-        ->expectsOutput('No se especificó un usuario')
+        ->expectsOutputToContain('No se especificó un usuario')
         ->assertFailed();
 
     Http::assertNothingSent();
@@ -122,7 +122,7 @@ it('returns FAILURE exit code with zero HTTP calls when limit is zero or negativ
     Http::fake();
 
     $this->artisan('lastfm:sync-weekly', ['user' => 'testuser', '--limit' => $invalidLimit])
-        ->expectsOutput('El límite debe ser mayor a 0')
+        ->expectsOutputToContain('El límite debe ser mayor a 0')
         ->assertFailed();
 
     Http::assertNothingSent();

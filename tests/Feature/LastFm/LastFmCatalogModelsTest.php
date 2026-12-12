@@ -153,3 +153,30 @@ it('enforces unique constraints on last_fm_albums and last_fm_tracks regardless 
         'mbid' => 'track-mbid-changed',
     ]))->toThrow(QueryException::class);
 });
+
+it('defaults LastFmTrack needs_review to false and casts it strictly as boolean', function (): void {
+    $artist = LastFmArtist::query()->create(['name' => 'Radiohead', 'mbid' => 'artist-1']);
+    $album = LastFmAlbum::query()->create([
+        'last_fm_artist_id' => $artist->id,
+        'name' => 'Unknown Album',
+        'mbid' => null,
+    ]);
+
+    $defaultTrack = LastFmTrack::query()->create([
+        'last_fm_artist_id' => $artist->id,
+        'last_fm_album_id' => $album->id,
+        'name' => 'Creep',
+        'mbid' => null,
+    ]);
+
+    $flaggedTrack = LastFmTrack::query()->create([
+        'last_fm_artist_id' => $artist->id,
+        'last_fm_album_id' => $album->id,
+        'name' => 'Unresolved Song',
+        'mbid' => null,
+        'needs_review' => true,
+    ]);
+
+    expect($defaultTrack->fresh()->needs_review)->toBeFalse()
+        ->and($flaggedTrack->fresh()->needs_review)->toBeTrue();
+});

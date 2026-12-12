@@ -10,7 +10,7 @@ final readonly class SyncRunSummaryData
         public string $user,
         public int $limit,
         public int $registeredAt,
-        public int $totalWeeks,
+        public int $totalCharts,
         public int $syncedCount,
         public int $skippedCount,
         public int $emptyCount,

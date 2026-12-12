@@ -2,18 +2,18 @@
 
 declare(strict_types=1);
 
+use App\Data\LastFm\ChartTrackEntryData;
 use App\Data\LastFm\ChartWindowData;
-use App\Data\LastFm\EnrichedWeeklyTrackData;
-use App\Data\LastFm\LastFmUserProfileData;
+use App\Data\LastFm\EnrichedChartTrackData;
 use App\Data\LastFm\TrackMetadataData;
-use App\Data\LastFm\WeeklyTrackEntryData;
+use App\Data\LastFm\UserProfileData;
 use Carbon\CarbonImmutable;
 use Tests\Support\LastFmTestHelper;
 
-it('hydrates LastFmUserProfileData from API payload and falls back to provided username when missing', function (): void {
+it('hydrates UserProfileData from API payload, validates numeric registeredAt, and falls back to provided username when missing', function (): void {
     $fixture = LastFmTestHelper::fixture('user_getinfo');
 
-    $profile = LastFmUserProfileData::fromApi($fixture['user'], 'fallbackuser');
+    $profile = UserProfileData::fromApi($fixture['user'], 'fallbackuser');
 
     expect($profile->username)->toBe('testuser')
         ->and($profile->registeredAt)->toBe(1704067200);
@@ -21,10 +21,30 @@ it('hydrates LastFmUserProfileData from API payload and falls back to provided u
     $withoutName = $fixture['user'];
     unset($withoutName['name']);
 
-    $fallbackProfile = LastFmUserProfileData::fromApi($withoutName, 'fallbackuser');
+    $fallbackProfile = UserProfileData::fromApi($withoutName, 'fallbackuser');
 
     expect($fallbackProfile->username)->toBe('fallbackuser')
         ->and($fallbackProfile->registeredAt)->toBe(1704067200);
+
+    $nonNumericDate = UserProfileData::fromApi([
+        'name' => 'testuser',
+        'registered' => [
+            'unixtime' => 'invalid',
+            '#text' => '2006-03-04',
+        ],
+    ], 'fallbackuser');
+
+    expect($nonNumericDate->registeredAt)->toBe(0);
+
+    $numericTextFallback = UserProfileData::fromApi([
+        'name' => 'testuser',
+        'registered' => [
+            'unixtime' => 'invalid',
+            '#text' => '1704067200',
+        ],
+    ], 'fallbackuser');
+
+    expect($numericTextFallback->registeredAt)->toBe(1704067200);
 });
 
 it('hydrates ChartWindowData, checks registration boundary with numeric comparison, and formats period label', function (): void {
@@ -50,9 +70,9 @@ it('hydrates ChartWindowData, checks registration boundary with numeric comparis
         ->and($expectedLabel)->toBeString();
 });
 
-it('hydrates WeeklyTrackEntryData and generates deterministic lookup keys separated by null byte', function (): void {
+it('hydrates ChartTrackEntryData, normalizes blank mbids to null, and generates deterministic lookup keys separated by null byte', function (): void {
     $fixture = LastFmTestHelper::fixture('user_getweeklytrackchart');
-    $entry = WeeklyTrackEntryData::fromApi($fixture['weeklytrackchart']['track'][0]);
+    $entry = ChartTrackEntryData::fromApi($fixture['weeklytrackchart']['track'][0]);
 
     expect($entry->artist)->toBe('Radiohead')
         ->and($entry->artistMbid)->toBe('a74b1b7f-71a5-4011-9441-d0b5e4122711')
@@ -61,6 +81,17 @@ it('hydrates WeeklyTrackEntryData and generates deterministic lookup keys separa
         ->and($entry->playcount)->toBe(14)
         ->and($entry->rank)->toBe(1)
         ->and($entry->lookupKey())->toBe("Radiohead\0Creep");
+
+    $blankMbids = ChartTrackEntryData::fromApi([
+        'artist' => ['#text' => 'Portishead', 'mbid' => '   '],
+        'name' => 'Glory Box',
+        'mbid' => '',
+        'playcount' => '5',
+        '@attr' => ['rank' => '2'],
+    ]);
+
+    expect($blankMbids->artistMbid)->toBeNull()
+        ->and($blankMbids->trackMbid)->toBeNull();
 });
 
 it('hydrates TrackMetadataData for full track, missing album, single-tag quirk, and empty album fallback', function (): void {
@@ -94,19 +125,33 @@ it('hydrates TrackMetadataData for full track, missing album, single-tag quirk, 
 
     expect($unknown->album)->toBe('Unknown Album')
         ->and($unknown->albumMbid)->toBeNull()
-        ->and($unknown->tags)->toBe([]);
+        ->and($unknown->tags)->toBe([])
+        ->and($unknown->needsReview)->toBeFalse();
+
+    $unknownNeedsReview = TrackMetadataData::unknown(needsReview: true);
+
+    expect($unknownNeedsReview->album)->toBe(TrackMetadataData::UNKNOWN_ALBUM)
+        ->and($unknownNeedsReview->needsReview)->toBeTrue();
+
+    $fromFallbackPayload = TrackMetadataData::fromApi([
+        'name' => 'Missing Song',
+        'artist' => ['name' => 'Radiohead'],
+        '_needs_review' => true,
+    ]);
+
+    expect($fromFallbackPayload->album)->toBe(TrackMetadataData::UNKNOWN_ALBUM)
+        ->and($fromFallbackPayload->needsReview)->toBeTrue()
+        ->and($full->needsReview)->toBeFalse()
+        ->and($withoutAlbum->needsReview)->toBeFalse();
 });
 
-it('builds EnrichedWeeklyTrackData table rows with exact schema', function (): void {
-    $entry = WeeklyTrackEntryData::fromApi(LastFmTestHelper::fixture('user_getweeklytrackchart')['weeklytrackchart']['track'][0]);
+it('composes EnrichedChartTrackData with entry and metadata without presentation helpers', function (): void {
+    $entry = ChartTrackEntryData::fromApi(LastFmTestHelper::fixture('user_getweeklytrackchart')['weeklytrackchart']['track'][0]);
     $metadata = TrackMetadataData::fromApi(LastFmTestHelper::fixture('track_getinfo')['track']);
 
-    $enriched = new EnrichedWeeklyTrackData($entry, $metadata);
+    $enriched = new EnrichedChartTrackData($entry, $metadata);
 
-    expect($enriched->toTableRow())->toBe([
-        'artist' => 'Radiohead',
-        'album' => 'Pablo Honey',
-        'track' => 'Creep',
-        'playcount' => 14,
-    ]);
+    expect($enriched->entry)->toBe($entry)
+        ->and($enriched->metadata)->toBe($metadata)
+        ->and(method_exists($enriched, 'toTableRow'))->toBeFalse();
 });

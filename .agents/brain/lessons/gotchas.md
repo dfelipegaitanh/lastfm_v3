@@ -9,6 +9,7 @@
 3. **`cache:clear` es destructivo para la API:** `LastFmClient` usa `rememberForever` sobre `file`. Nunca limpiar caché sin aprobación explícita.
 4. **Cero llamadas HTTP reales en tests:** usar siempre `Http::fake()` + `Http::preventStrayRequests()`. Para inspeccionar `api_key`/`format` inyectados por `withQueryParameters()`, usar `LastFmTestHelper::queryParams($request)` (no `$request['key']`); para pruebas de error HTTP 500 usar `Sleep::fake()` porque `retry(2, 200)` reintenta 2 veces.
 5. **PHP 8.4 `#[Deprecated]`:** no soporta `TARGET_CLASS` (da `FatalError` sobre clases); usar `@deprecated` en PHPDoc de clase y `#[Deprecated]` + `@deprecated` en métodos/funciones/constantes.
+6. **Commands con `$this->fail('...')`:** Laravel imprime formato decorado (`ERROR ...`), así que los tests Artisan deben usar `expectsOutputToContain(...)` y nunca `expectsOutput(...)` estricto (`LastFmTrait` / `SyncWeeklyChartsCommandTest`).
 
 ## Trampas activas de Frontend y Tooling
 
@@ -18,11 +19,11 @@
 10. **Vite 8 + `rolldown` en Node `22.11.0`:** por `engines.node >=22.12.0` de `rolldown`, npm 10 omite su binding opcional nativo; `@rolldown/binding-darwin-x64` está pineado exacto a `"1.3.4"` en `devDependencies` (sin `^` o rompe con `chunk.trackExternalMemory is not a function`). *Nota de portabilidad:* al actualizar Node a `>=22.12.0` o correr en Linux/`arm64`, eliminar/revisar este pin.
 11. **Subagentes Antigravity (`.agents/agents/*.md`):** usar solo nombres canónicos de tools (`read_file`, `write_file`, `edit_file`, `run_command`); nunca mezclar aliases legacy (`view_file`, `write_to_file`, `replace_file_content`) o falla con `tool name conflict`.
 12. **Pest 4 Browser (`pestphp/pest-plugin-browser` v4.3 + Playwright):** consume el bundle en `public/build/` (correr `npm run build` tras editar `resources/`). Su `GuessLocator` solo trata un selector como CSS si incluye `#`, `[`, `>`, `:`, `+`, `~` o `.clase` (usar `'tbody > tr'` / `'header button[type="button"]'`, nunca `'tbody tr'` o `'header h1'`), y `assertSeeIn()` usa `getByText` estricto por substring (cuidado con textos prefijo repetidos en una misma fila).
-13. **Drift de documentación:** nunca cerrar una feature sin ejecutar `.agents/brain/PROTOCOL.md`.
+13. **Hydratación SSR en React 19 (`createInertiaApp`):** no leer `localStorage` ni `window.matchMedia()` dentro de inicializadores de `useState` (produce *Hydration Mismatch*); usar `React.useSyncExternalStore` con `getServerSnapshot` retornando `null` y un fallback accesible.
+14. **Drift de documentación:** nunca cerrar una feature sin ejecutar `.agents/brain/PROTOCOL.md`.
 
 ## Deuda técnica conocida (NO corregir sin pedido explícito)
 
-- **Migración `2026_12_04_000001_upgrade_last_fm_catalog_indexes.php`:** antes de aplicarla en BD local con datos previos, revisar `migrate --pretend` y confirmar que no existan filas duplicadas por `(last_fm_artist_id, name)` en `last_fm_albums` ni por `(last_fm_artist_id, last_fm_album_id, name)` en `last_fm_tracks`.
 - **Fixture sin uso actual:** `tests/Fixtures/LastFm/album_getinfo.json` quedó sin consumidor tras retirar `getAlbumInfo()` de `LastFmClient` (inofensivo si se agrega soporte o podable si no).
 - **Backend (Pint / Composer):** `vendor/bin/pint --test` global falla en 2 archivos base preexistentes (`bootstrap/app.php`, `app/Http/Middleware/HandleInertiaRequests.php`); `nunomaduro/pao` está abandonado (reemplazo: `laravel/pao`).
-- **Frontend:** `resources/js/pages/welcome.tsx` es el directorio estático actual (funcional y con TS/ESLint en verde; no reescribir sin pedido explícito). Bug menor detectado en browser real: `<Head title="Artistas Destacados - LastFM v3" />` (`welcome.tsx:408`) + `app.tsx:10` duplican el sufijo en `document.title` (`"Artistas Destacados - LastFM v3 - LastFM v3"`).
+- **Frontend / Browser:** `resources/js/pages/welcome.tsx` es el directorio estático actual (TS/ESLint/Browser en verde). Queda solo el detalle menor de doble sufijo en `document.title` (`<Head title="Artistas Destacados - LastFM v3" />` + `app.tsx:10`).

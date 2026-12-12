@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Services\LastFm;
 
 use App\Clients\LastFmClient;
-use App\Data\LastFm\EnrichedWeeklyTrackData;
+use App\Data\LastFm\ChartTrackEntryData;
+use App\Data\LastFm\EnrichedChartTrackData;
 use App\Data\LastFm\TrackMetadataData;
-use App\Data\LastFm\WeeklyTrackEntryData;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -30,8 +30,8 @@ final class TrackMetadataResolver
     ) {}
 
     /**
-     * @param  Collection<int, WeeklyTrackEntryData>  $entries
-     * @return Collection<int, EnrichedWeeklyTrackData>
+     * @param  Collection<int, ChartTrackEntryData>  $entries
+     * @return Collection<int, EnrichedChartTrackData>
      */
     public function resolveBatch(Collection $entries): Collection
     {
@@ -39,7 +39,7 @@ final class TrackMetadataResolver
             return new Collection;
         }
 
-        /** @var array<string, WeeklyTrackEntryData> $unresolved */
+        /** @var array<string, ChartTrackEntryData> $unresolved */
         $unresolved = [];
 
         foreach ($entries as $entry) {
@@ -50,7 +50,7 @@ final class TrackMetadataResolver
             }
 
             if (mb_trim($entry->artist) === '' || mb_trim($entry->track) === '') {
-                $this->memoryCache[$key] = TrackMetadataData::unknown();
+                $this->memoryCache[$key] = TrackMetadataData::unknown(needsReview: true);
 
                 continue;
             }
@@ -67,7 +67,7 @@ final class TrackMetadataResolver
         }
 
         return $entries
-            ->map(fn (WeeklyTrackEntryData $entry): EnrichedWeeklyTrackData => new EnrichedWeeklyTrackData(
+            ->map(fn (ChartTrackEntryData $entry): EnrichedChartTrackData => new EnrichedChartTrackData(
                 entry: $entry,
                 metadata: $this->memoryCache[$entry->lookupKey()] ?? TrackMetadataData::unknown(),
             ))
@@ -77,7 +77,7 @@ final class TrackMetadataResolver
     private function getArtistNames(array $chunk): array
     {
         return array_values(array_unique(array_map(
-            static fn (WeeklyTrackEntryData $entry): string => $entry->artist,
+            static fn (ChartTrackEntryData $entry): string => $entry->artist,
             $chunk,
         )));
     }
@@ -85,7 +85,7 @@ final class TrackMetadataResolver
     private function getTrackNames(array $chunk): array
     {
         return array_values(array_unique(array_map(
-            static fn (WeeklyTrackEntryData $entry): string => $entry->track,
+            static fn (ChartTrackEntryData $entry): string => $entry->track,
             $chunk,
         )));
     }
@@ -102,6 +102,7 @@ final class TrackMetadataResolver
             ->orderBy('last_fm_tracks.id')
             ->get([
                 'last_fm_tracks.id as track_id',
+                'last_fm_tracks.needs_review as needs_review',
                 'last_fm_artists.name as artist_name',
                 'last_fm_tracks.name as track_name',
                 'last_fm_albums.name as album_name',
@@ -111,36 +112,35 @@ final class TrackMetadataResolver
     }
 
     /**
-     * @param  array<string, WeeklyTrackEntryData>  $unresolved
+     * @param  array<string, ChartTrackEntryData>  $unresolved
      */
     private function resolveFromApi(array $unresolved): void
     {
-        /** @var array<string, array{artist: string, track: string}> $pairs */
+        /** @var array<string, array{artist: string, track: string, autocorrect: int}> $pairs */
         $pairs = [];
 
         foreach ($unresolved as $key => $entry) {
             $pairs[$key] = [
                 'artist' => $entry->artist,
                 'track' => $entry->track,
+                'autocorrect' => 1,
             ];
         }
 
         $fetched = $this->client->getTrackInfoBatch($pairs);
 
         foreach ($unresolved as $key => $entry) {
-            $this->memoryCache[$key] = isset($fetched[$key])
-                ? TrackMetadataData::fromApi($fetched[$key])
-                : TrackMetadataData::unknown();
+            $this->memoryCache[$key] = $fetched[$key] ?? TrackMetadataData::unknown();
         }
     }
 
     /**
-     * @param  array<string, WeeklyTrackEntryData>  $unresolved
-     * @return array<string, WeeklyTrackEntryData>
+     * @param  array<string, ChartTrackEntryData>  $unresolved
+     * @return array<string, ChartTrackEntryData>
      */
     private function resolveFromLocalCatalog(array $unresolved): array
     {
-        /** @var array<int, array{key: string, album: string, albumMbid: ?string, tags: array<string, string>}> $tracksById */
+        /** @var array<int, array{key: string, album: string, albumMbid: ?string, needsReview: bool, tags: array<string, string>}> $tracksById */
         $tracksById = [];
 
         foreach (array_chunk($unresolved, self::DB_LOOKUP_CHUNK_SIZE, true) as $chunk) {
@@ -171,6 +171,7 @@ final class TrackMetadataResolver
                         'key' => $key,
                         'album' => $albumName,
                         'albumMbid' => $albumMbid,
+                        'needsReview' => (bool) $row->needs_review,
                         'tags' => [],
                     ];
                 }
@@ -190,6 +191,7 @@ final class TrackMetadataResolver
                 album: $trackData['album'],
                 albumMbid: $trackData['albumMbid'],
                 tags: array_values($trackData['tags']),
+                needsReview: $trackData['needsReview'],
             );
 
             if (

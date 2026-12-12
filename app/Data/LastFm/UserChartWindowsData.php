@@ -6,13 +6,13 @@ namespace App\Data\LastFm;
 
 use Illuminate\Support\Collection;
 
-final readonly class DiscoveredChartsData
+final readonly class UserChartWindowsData
 {
     /**
      * @param  Collection<int, ChartWindowData>  $windows
      */
     public function __construct(
-        public LastFmUserProfileData $profile,
+        public UserProfileData $profile,
         public Collection $windows,
     ) {}
 }

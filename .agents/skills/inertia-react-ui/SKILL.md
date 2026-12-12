@@ -34,6 +34,13 @@ description: >-
    - `import type { ... }` separado y obligatorio; imports ordenados alfabéticamente por grupos (`builtin`, `external`, `internal`, `parent`, `sibling`, `index`).
    - Llaves en todo bloque (`curly: all`, `1tbs`) y **línea en blanco antes y después** de `if`, `return`, `for`, `while`, `do`, `switch`, `try`, `throw`.
 
+## Skills complementarias y precedencia
+Si están disponibles en la sesión, consúltalas como apoyo técnico **subordinado siempre a las reglas de este archivo y `.agents/brain/`**:
+- **`shadcn`**: composición de primitivos, layout (`gap-*`, `size-*`, `FieldGroup`) y consulta/instalación de componentes faltantes (`npx shadcn@latest docs|search|add`), reutilizando primero los existentes en `resources/js/components/ui/` y sin `.dark` overrides.
+- **`modern-web-guidance`**: patrones modernos de HTML/CSS, tablas, diálogos, formularios, accesibilidad y fechas/timezones.
+- **`laravel-inertia-react`**: solo como referencia de API Inertia v3 (`<Form>`, `useForm`, `useHttp`, `<Deferred>`, partial reloads). **Ignora** sus ejemplos con Ziggy `route()`, carpetas PascalCase (`Pages/`, `Layouts/`) y colores raw (`bg-white`, `text-gray-*`).
+- **`vercel-react-best-practices`**: solo para eliminar waterfalls, cuidar el bundle y evitar re-renders. **Ignora** reglas de Next.js/RSC y no agregues `useMemo`/`useCallback` manuales salvo caso medido (el React Compiler ya compila).
+
 ## Verificación obligatoria antes de entregar
 1. `npx tsc --noEmit`
 2. `npx eslint resources/js`

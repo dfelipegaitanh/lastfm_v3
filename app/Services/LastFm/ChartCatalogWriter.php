@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\LastFm;
 
-use App\Data\LastFm\EnrichedWeeklyTrackData;
+use App\Data\LastFm\EnrichedChartTrackData;
 use App\Models\LastFmAlbum;
 use App\Models\LastFmArtist;
 use App\Models\LastFmChart;
@@ -18,7 +18,7 @@ use function array_keys;
 use function array_values;
 use function mb_trim;
 
-final class WeeklyChartCatalogWriter
+final class ChartCatalogWriter
 {
     /** @var array<string, int> */
     private array $albumIdMap = [];
@@ -36,7 +36,7 @@ final class WeeklyChartCatalogWriter
     private array $trackTagsSyncedMap = [];
 
     /**
-     * @param  Collection<int, EnrichedWeeklyTrackData>  $tracks
+     * @param  Collection<int, EnrichedChartTrackData>  $tracks
      */
     public function write(LastFmChart $chart, Collection $tracks): void
     {
@@ -73,7 +73,6 @@ final class WeeklyChartCatalogWriter
         $this->trackIdMap = $trackIdMap;
         $this->tagIdMap = $tagIdMap;
         $this->trackTagsSyncedMap = $trackTagsSyncedMap;
-
     }
 
     private function albumKey(int $artistId, string $albumName): string
@@ -81,10 +80,15 @@ final class WeeklyChartCatalogWriter
         return $artistId."\0".$albumName;
     }
 
+    private function normalizeMbid(?string $mbid): ?string
+    {
+        return $mbid !== null && $mbid !== '' ? $mbid : null;
+    }
+
     /**
      * @param  array<string, int>  $albumIdMap
      */
-    private function resolveAlbumId(int $artistId, EnrichedWeeklyTrackData $enriched, array &$albumIdMap): int
+    private function resolveAlbumId(int $artistId, EnrichedChartTrackData $enriched, array &$albumIdMap): int
     {
         $albumName = $enriched->metadata->album;
         $key = $this->albumKey($artistId, $albumName);
@@ -102,7 +106,7 @@ final class WeeklyChartCatalogWriter
     /**
      * @param  array<string, int>  $artistIdMap
      */
-    private function resolveArtistId(EnrichedWeeklyTrackData $enriched, array &$artistIdMap): int
+    private function resolveArtistId(EnrichedChartTrackData $enriched, array &$artistIdMap): int
     {
         $artistName = $enriched->entry->artist;
 
@@ -110,7 +114,7 @@ final class WeeklyChartCatalogWriter
             return $artistIdMap[$artistName];
         }
 
-        $artistMbid = $enriched->entry->artistMbid !== '' ? $enriched->entry->artistMbid : null;
+        $artistMbid = $this->normalizeMbid($enriched->entry->artistMbid);
 
         return $artistIdMap[$artistName] = LastFmArtist::firstOrCreate(
             ['name' => $artistName],
@@ -121,7 +125,7 @@ final class WeeklyChartCatalogWriter
     /**
      * @param  array<string, int>  $trackIdMap
      */
-    private function resolveTrackId(int $artistId, int $albumId, EnrichedWeeklyTrackData $enriched, array &$trackIdMap): int
+    private function resolveTrackId(int $artistId, int $albumId, EnrichedChartTrackData $enriched, array &$trackIdMap): int
     {
         $trackName = $enriched->entry->track;
         $key = $this->trackKey($artistId, $albumId, $trackName);
@@ -130,16 +134,19 @@ final class WeeklyChartCatalogWriter
             return $trackIdMap[$key];
         }
 
-        $trackMbid = $enriched->entry->trackMbid !== '' ? $enriched->entry->trackMbid : null;
+        $trackMbid = $this->normalizeMbid($enriched->entry->trackMbid);
 
         return $trackIdMap[$key] = LastFmTrack::firstOrCreate(
             ['last_fm_artist_id' => $artistId, 'last_fm_album_id' => $albumId, 'name' => $trackName],
-            ['mbid' => $trackMbid],
+            [
+                'mbid' => $trackMbid,
+                'needs_review' => $enriched->metadata->needsReview,
+            ],
         )->id;
     }
 
     /**
-     * @param  Collection<int, EnrichedWeeklyTrackData>  $tracks
+     * @param  Collection<int, EnrichedChartTrackData>  $tracks
      * @param  array<string, int>  $artistIdMap
      * @param  array<string, int>  $albumIdMap
      */
@@ -196,7 +203,7 @@ final class WeeklyChartCatalogWriter
     }
 
     /**
-     * @param  Collection<int, EnrichedWeeklyTrackData>  $tracks
+     * @param  Collection<int, EnrichedChartTrackData>  $tracks
      * @param  array<string, int>  $artistIdMap
      */
     private function syncArtists(Collection $tracks, string $now, array &$artistIdMap): void
@@ -211,7 +218,7 @@ final class WeeklyChartCatalogWriter
                 continue;
             }
 
-            $artistMbid = $enriched->entry->artistMbid !== '' ? $enriched->entry->artistMbid : null;
+            $artistMbid = $this->normalizeMbid($enriched->entry->artistMbid);
 
             if (! isset($missing[$artistName])) {
                 $missing[$artistName] = [
@@ -241,7 +248,7 @@ final class WeeklyChartCatalogWriter
     }
 
     /**
-     * @param  Collection<int, EnrichedWeeklyTrackData>  $tracks
+     * @param  Collection<int, EnrichedChartTrackData>  $tracks
      * @param  array<string, int>  $artistIdMap
      * @param  array<string, int>  $albumIdMap
      * @param  array<string, int>  $trackIdMap
@@ -253,7 +260,7 @@ final class WeeklyChartCatalogWriter
         array &$albumIdMap,
         array &$trackIdMap,
     ): void {
-        /** @var array<string, array{last_fm_artist_id: int, last_fm_album_id: int, name: string, mbid: ?string, created_at: string, updated_at: string}> $missing */
+        /** @var array<string, array{last_fm_artist_id: int, last_fm_album_id: int, name: string, mbid: ?string, needs_review: bool, created_at: string, updated_at: string}> $missing */
         $missing = [];
         /** @var array<int, int> $artistIds */
         $artistIds = [];
@@ -272,7 +279,7 @@ final class WeeklyChartCatalogWriter
                 continue;
             }
 
-            $trackMbid = $enriched->entry->trackMbid !== '' ? $enriched->entry->trackMbid : null;
+            $trackMbid = $this->normalizeMbid($enriched->entry->trackMbid);
 
             if (! isset($missing[$key])) {
                 $missing[$key] = [
@@ -280,14 +287,19 @@ final class WeeklyChartCatalogWriter
                     'last_fm_album_id' => $albumId,
                     'name' => $trackName,
                     'mbid' => $trackMbid,
+                    'needs_review' => $enriched->metadata->needsReview,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ];
                 $artistIds[$artistId] = $artistId;
                 $albumIds[$albumId] = $albumId;
                 $trackNames[$trackName] = $trackName;
-            } elseif ($missing[$key]['mbid'] === null && $trackMbid !== null) {
-                $missing[$key]['mbid'] = $trackMbid;
+            } else {
+                if ($missing[$key]['mbid'] === null && $trackMbid !== null) {
+                    $missing[$key]['mbid'] = $trackMbid;
+                }
+
+                $missing[$key]['needs_review'] = $missing[$key]['needs_review'] || $enriched->metadata->needsReview;
             }
         }
 
@@ -314,7 +326,7 @@ final class WeeklyChartCatalogWriter
     }
 
     /**
-     * @param  Collection<int, EnrichedWeeklyTrackData>  $tracks
+     * @param  Collection<int, EnrichedChartTrackData>  $tracks
      * @param  array<string, int>  $artistIdMap
      * @param  array<string, int>  $albumIdMap
      * @param  array<string, int>  $trackIdMap
@@ -410,7 +422,7 @@ final class WeeklyChartCatalogWriter
     }
 
     /**
-     * @param  Collection<int, EnrichedWeeklyTrackData>  $tracks
+     * @param  Collection<int, EnrichedChartTrackData>  $tracks
      * @param  array<string, int>  $artistIdMap
      * @param  array<string, int>  $albumIdMap
      * @param  array<string, int>  $trackIdMap
