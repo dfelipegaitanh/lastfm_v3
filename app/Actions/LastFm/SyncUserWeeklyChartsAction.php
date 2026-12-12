@@ -80,7 +80,6 @@ final class SyncUserWeeklyChartsAction
                         ->filter(fn (ChartTrackEntryData $entry): bool => $this->isWithinTopRank($entry, $limit))
                         ->values();
 
-
                     if ($entries->isEmpty()) {
                         $chart->markAsSynced();
                         $emptyCount++;

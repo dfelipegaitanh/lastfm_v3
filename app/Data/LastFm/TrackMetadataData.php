@@ -20,6 +20,7 @@ final readonly class TrackMetadataData
         public string $album,
         public ?string $albumMbid,
         public array $tags,
+        public bool $needsReview = false,
     ) {}
 
     /**
@@ -70,19 +71,23 @@ final readonly class TrackMetadataData
             $tags[] = $normalized;
         }
 
+        $needsReview = (bool) ($track['_needs_review'] ?? $payload['_needs_review'] ?? false);
+
         return new self(
             album: $album,
             albumMbid: $albumMbid,
             tags: $tags,
+            needsReview: $needsReview,
         );
     }
 
-    public static function unknown(): self
+    public static function unknown(bool $needsReview = false): self
     {
         return new self(
             album: self::UNKNOWN_ALBUM,
             albumMbid: null,
             tags: [],
+            needsReview: $needsReview,
         );
     }
 }

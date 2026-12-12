@@ -440,18 +440,22 @@ final class LastFmClient
                         );
                     }
 
+                    $shouldCache = $cache;
+
                     try {
                         $data = $this->parseResponse($response, $method, $item['params'], $dataKey);
-                    } catch (LastFmApiException $exception) {
+                    } catch (LastFmApiException) {
                         $data = [
                             'name' => $item['params']['track'] ?? '',
                             'artist' => [
                                 'name' => $item['params']['artist'] ?? '',
                             ],
+                            '_needs_review' => true,
                         ];
+                        $shouldCache = false;
                     }
 
-                    if ($cache) {
+                    if ($shouldCache) {
                         Cache::forever($cacheKey, $data);
                     }
 

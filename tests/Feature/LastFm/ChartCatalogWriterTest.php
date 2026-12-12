@@ -350,3 +350,105 @@ it('resolves numeric-string names and case variants without undefined array key 
         ->and(LastFmAlbum::query()->where('name', '5')->count())->toBe(1)
         ->and(LastFmTrack::query()->where('name', '5')->count())->toBe(1);
 });
+
+it('persists needs_review in syncTracks and merges duplicate keys in the same batch with logical OR', function (): void {
+    $chart = LastFmChart::forChart(1704067200, 1704672000, 20, 'testuser');
+    $writer = new ChartCatalogWriter;
+
+    $writer->write($chart, Collection::make([
+        new EnrichedChartTrackData(
+            entry: new ChartTrackEntryData(
+                artist: 'Radiohead',
+                artistMbid: 'artist-1',
+                track: 'Creep',
+                trackMbid: 'track-1',
+                playcount: 14,
+                rank: 1,
+            ),
+            metadata: new TrackMetadataData(
+                album: 'Pablo Honey',
+                albumMbid: 'album-1',
+                tags: ['rock'],
+                needsReview: false,
+            ),
+        ),
+        new EnrichedChartTrackData(
+            entry: new ChartTrackEntryData(
+                artist: 'Radiohead',
+                artistMbid: 'artist-1',
+                track: 'Missing Song',
+                trackMbid: null,
+                playcount: 5,
+                rank: 2,
+            ),
+            metadata: TrackMetadataData::unknown(needsReview: true),
+        ),
+        new EnrichedChartTrackData(
+            entry: new ChartTrackEntryData(
+                artist: 'Radiohead',
+                artistMbid: 'artist-1',
+                track: 'Merged Duplicate',
+                trackMbid: null,
+                playcount: 4,
+                rank: 3,
+            ),
+            metadata: TrackMetadataData::unknown(needsReview: false),
+        ),
+        new EnrichedChartTrackData(
+            entry: new ChartTrackEntryData(
+                artist: 'Radiohead',
+                artistMbid: 'artist-1',
+                track: 'Merged Duplicate',
+                trackMbid: 'track-merged',
+                playcount: 4,
+                rank: 4,
+            ),
+            metadata: TrackMetadataData::unknown(needsReview: true),
+        ),
+    ]));
+
+    $creep = LastFmTrack::query()->where('name', 'Creep')->first();
+    $missing = LastFmTrack::query()->where('name', 'Missing Song')->first();
+    $merged = LastFmTrack::query()->where('name', 'Merged Duplicate')->first();
+
+    expect($creep?->needs_review)->toBeFalse()
+        ->and($missing?->needs_review)->toBeTrue()
+        ->and($merged?->needs_review)->toBeTrue()
+        ->and($merged?->mbid)->toBe('track-merged');
+});
+
+it('persists needs_review when falling back to resolveTrackId firstOrCreate', function (): void {
+    $artist = LastFmArtist::query()->create(['name' => 'Radiohead', 'mbid' => null]);
+    $album = LastFmAlbum::query()->create([
+        'last_fm_artist_id' => $artist->id,
+        'name' => TrackMetadataData::UNKNOWN_ALBUM,
+        'mbid' => null,
+    ]);
+
+    $enriched = new EnrichedChartTrackData(
+        entry: new ChartTrackEntryData(
+            artist: 'Radiohead',
+            artistMbid: null,
+            track: 'Fallback Track',
+            trackMbid: 'track-fallback',
+            playcount: 2,
+            rank: 1,
+        ),
+        metadata: TrackMetadataData::unknown(needsReview: true),
+    );
+
+    $writer = new ChartCatalogWriter;
+    $trackIdMap = [];
+    $resolver = Closure::bind(
+        fn (int $artistId, int $albumId, EnrichedChartTrackData $item, array &$map): int => $this->resolveTrackId($artistId, $albumId, $item, $map),
+        $writer,
+        ChartCatalogWriter::class,
+    );
+
+    $trackId = $resolver($artist->id, $album->id, $enriched, $trackIdMap);
+    $track = LastFmTrack::query()->find($trackId);
+
+    expect($track)->not->toBeNull()
+        ->and($track?->needs_review)->toBeTrue()
+        ->and($track?->mbid)->toBe('track-fallback');
+});

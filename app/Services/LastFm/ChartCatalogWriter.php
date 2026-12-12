@@ -138,7 +138,10 @@ final class ChartCatalogWriter
 
         return $trackIdMap[$key] = LastFmTrack::firstOrCreate(
             ['last_fm_artist_id' => $artistId, 'last_fm_album_id' => $albumId, 'name' => $trackName],
-            ['mbid' => $trackMbid],
+            [
+                'mbid' => $trackMbid,
+                'needs_review' => $enriched->metadata->needsReview,
+            ],
         )->id;
     }
 
@@ -257,7 +260,7 @@ final class ChartCatalogWriter
         array &$albumIdMap,
         array &$trackIdMap,
     ): void {
-        /** @var array<string, array{last_fm_artist_id: int, last_fm_album_id: int, name: string, mbid: ?string, created_at: string, updated_at: string}> $missing */
+        /** @var array<string, array{last_fm_artist_id: int, last_fm_album_id: int, name: string, mbid: ?string, needs_review: bool, created_at: string, updated_at: string}> $missing */
         $missing = [];
         /** @var array<int, int> $artistIds */
         $artistIds = [];
@@ -284,14 +287,19 @@ final class ChartCatalogWriter
                     'last_fm_album_id' => $albumId,
                     'name' => $trackName,
                     'mbid' => $trackMbid,
+                    'needs_review' => $enriched->metadata->needsReview,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ];
                 $artistIds[$artistId] = $artistId;
                 $albumIds[$albumId] = $albumId;
                 $trackNames[$trackName] = $trackName;
-            } elseif ($missing[$key]['mbid'] === null && $trackMbid !== null) {
-                $missing[$key]['mbid'] = $trackMbid;
+            } else {
+                if ($missing[$key]['mbid'] === null && $trackMbid !== null) {
+                    $missing[$key]['mbid'] = $trackMbid;
+                }
+
+                $missing[$key]['needs_review'] = $missing[$key]['needs_review'] || $enriched->metadata->needsReview;
             }
         }
 

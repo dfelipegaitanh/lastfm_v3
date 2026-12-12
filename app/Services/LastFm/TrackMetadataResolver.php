@@ -50,7 +50,7 @@ final class TrackMetadataResolver
             }
 
             if (mb_trim($entry->artist) === '' || mb_trim($entry->track) === '') {
-                $this->memoryCache[$key] = TrackMetadataData::unknown();
+                $this->memoryCache[$key] = TrackMetadataData::unknown(needsReview: true);
 
                 continue;
             }
@@ -102,6 +102,7 @@ final class TrackMetadataResolver
             ->orderBy('last_fm_tracks.id')
             ->get([
                 'last_fm_tracks.id as track_id',
+                'last_fm_tracks.needs_review as needs_review',
                 'last_fm_artists.name as artist_name',
                 'last_fm_tracks.name as track_name',
                 'last_fm_albums.name as album_name',
@@ -139,7 +140,7 @@ final class TrackMetadataResolver
      */
     private function resolveFromLocalCatalog(array $unresolved): array
     {
-        /** @var array<int, array{key: string, album: string, albumMbid: ?string, tags: array<string, string>}> $tracksById */
+        /** @var array<int, array{key: string, album: string, albumMbid: ?string, needsReview: bool, tags: array<string, string>}> $tracksById */
         $tracksById = [];
 
         foreach (array_chunk($unresolved, self::DB_LOOKUP_CHUNK_SIZE, true) as $chunk) {
@@ -170,6 +171,7 @@ final class TrackMetadataResolver
                         'key' => $key,
                         'album' => $albumName,
                         'albumMbid' => $albumMbid,
+                        'needsReview' => (bool) $row->needs_review,
                         'tags' => [],
                     ];
                 }
@@ -189,6 +191,7 @@ final class TrackMetadataResolver
                 album: $trackData['album'],
                 albumMbid: $trackData['albumMbid'],
                 tags: array_values($trackData['tags']),
+                needsReview: $trackData['needsReview'],
             );
 
             if (

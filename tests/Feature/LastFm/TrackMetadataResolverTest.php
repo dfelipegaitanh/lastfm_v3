@@ -170,5 +170,71 @@ it('keeps resolver state strictly instance-scoped with zero static properties', 
     $firstResolver = new TrackMetadataResolver(new LastFmClient);
     $firstResult = $firstResolver->resolveBatch(Collection::make([$entry]));
 
-    expect($firstResult->first()?->metadata->album)->toBe(TrackMetadataData::UNKNOWN_ALBUM);
+    expect($firstResult->first()?->metadata->album)->toBe(TrackMetadataData::UNKNOWN_ALBUM)
+        ->and($firstResult->first()?->metadata->needsReview)->toBeFalse();
+});
+
+it('reuses local DB tracks flagged with needs_review true without repeating API calls', function (): void {
+    $artist = LastFmArtist::query()->create(['name' => 'Radiohead', 'mbid' => 'artist-1']);
+    $album = LastFmAlbum::query()->create([
+        'last_fm_artist_id' => $artist->id,
+        'name' => TrackMetadataData::UNKNOWN_ALBUM,
+        'mbid' => null,
+    ]);
+    LastFmTrack::query()->create([
+        'last_fm_artist_id' => $artist->id,
+        'last_fm_album_id' => $album->id,
+        'name' => 'Creep',
+        'mbid' => null,
+        'needs_review' => true,
+    ]);
+
+    Http::fake();
+
+    $entry = ChartTrackEntryData::fromApi(LastFmTestHelper::fixture('user_getweeklytrackchart')['weeklytrackchart']['track'][0]);
+
+    $resolver = new TrackMetadataResolver(new LastFmClient);
+    $enriched = $resolver->resolveBatch(Collection::make([$entry]));
+
+    expect($enriched)->toHaveCount(1)
+        ->and($enriched->first()?->metadata->album)->toBe(TrackMetadataData::UNKNOWN_ALBUM)
+        ->and($enriched->first()?->metadata->needsReview)->toBeTrue();
+
+    Http::assertNothingSent();
+});
+
+it('marks entries with blank artist or track as unknown with needsReview true without querying DB or API', function (): void {
+    Http::fake();
+
+    $queryCount = 0;
+    DB::listen(function () use (&$queryCount): void {
+        $queryCount++;
+    });
+
+    $blankArtist = new ChartTrackEntryData(
+        artist: '   ',
+        artistMbid: null,
+        track: 'Ghost Track',
+        trackMbid: null,
+        playcount: 3,
+        rank: 1,
+    );
+    $blankTrack = new ChartTrackEntryData(
+        artist: 'Radiohead',
+        artistMbid: null,
+        track: '',
+        trackMbid: null,
+        playcount: 2,
+        rank: 2,
+    );
+
+    $resolver = new TrackMetadataResolver(new LastFmClient);
+    $enriched = $resolver->resolveBatch(Collection::make([$blankArtist, $blankTrack]));
+
+    expect($enriched)->toHaveCount(2)
+        ->and($enriched[0]->metadata)->toEqual(TrackMetadataData::unknown(needsReview: true))
+        ->and($enriched[1]->metadata)->toEqual(TrackMetadataData::unknown(needsReview: true))
+        ->and($queryCount)->toBe(0);
+
+    Http::assertNothingSent();
 });

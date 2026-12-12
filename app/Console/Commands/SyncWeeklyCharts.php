@@ -16,8 +16,6 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-use function is_string;
-use function mb_trim;
 use function sprintf;
 
 #[Signature('lastfm:sync-weekly {user?} {--limit=}')]

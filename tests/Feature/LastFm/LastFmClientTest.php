@@ -229,12 +229,22 @@ it('fetches track info batch concurrently for misses while serving cache hits an
 
     $results = $client->getTrackInfoBatch($pairs, concurrency: 1);
 
+    $withoutAlbumCacheKey = LastFmClient::cacheKey('track.getinfo', [
+        'artist' => 'Portishead',
+        'track' => 'Glory Box',
+        'autocorrect' => 1,
+    ]);
+
     expect(array_keys($results))->toBe(["Radiohead\0Creep", "Portishead\0Glory Box", "Björk\0Hyperballad"])
         ->and($results["Radiohead\0Creep"])->toBeInstanceOf(TrackMetadataData::class)
         ->and($results["Radiohead\0Creep"]->album)->toBe('Pablo Honey')
+        ->and($results["Radiohead\0Creep"]->needsReview)->toBeFalse()
         ->and($results["Portishead\0Glory Box"]->album)->toBe(TrackMetadataData::UNKNOWN_ALBUM)
+        ->and($results["Portishead\0Glory Box"]->needsReview)->toBeFalse()
+        ->and(Cache::has($withoutAlbumCacheKey))->toBeTrue()
         ->and($results["Björk\0Hyperballad"]->album)->toBe('Post')
         ->and($results["Björk\0Hyperballad"]->tags)->toBe(['electronic'])
+        ->and($results["Björk\0Hyperballad"]->needsReview)->toBeFalse()
         ->and($client->getCacheHitCount())->toBe(1)
         ->and($client->getCallCount())->toBe(2);
 
@@ -288,7 +298,7 @@ it('keeps telemetry strictly instance-scoped with zero cross-instance leakage', 
         ->and($secondClient->getCacheHitCount())->toBe(1);
 });
 
-it('returns and caches fallback track data when a batch track.getinfo item returns a logical error', function (): void {
+it('returns fallback with needsReview true without caching when a batch track.getinfo item returns transient error 8', function (): void {
     Http::fake([
         'ws.audioscrobbler.com/2.0/*' => function (Request $request) {
             return match ($request['track']) {
@@ -318,12 +328,14 @@ it('returns and caches fallback track data when a batch track.getinfo item retur
 
     expect($results)->toHaveCount(2)
         ->and($results["Radiohead\0Creep"]->album)->toBe('Pablo Honey')
-        ->and($results["Radiohead\0Missing Track"])->toEqual(TrackMetadataData::unknown())
+        ->and($results["Radiohead\0Creep"]->needsReview)->toBeFalse()
+        ->and($results["Radiohead\0Missing Track"])->toEqual(TrackMetadataData::unknown(needsReview: true))
+        ->and($results["Radiohead\0Missing Track"]->needsReview)->toBeTrue()
         ->and(Cache::has($validCacheKey))->toBeTrue()
-        ->and(Cache::has($failedCacheKey))->toBeTrue();
+        ->and(Cache::has($failedCacheKey))->toBeFalse();
 });
 
-it('returns and caches fallback track data on error 6 track not found in getTrackInfoBatch', function (): void {
+it('returns fallback with needsReview true without caching on error 6 track not found in getTrackInfoBatch', function (): void {
     Http::fake([
         'ws.audioscrobbler.com/2.0/*' => function (Request $request) {
             return match ($request['track']) {
@@ -349,19 +361,35 @@ it('returns and caches fallback track data on error 6 track not found in getTrac
         'autocorrect' => 1,
     ]);
 
-    $results = $client->getTrackInfoBatch([
+    $pairs = [
         "Radiohead\0Nonexistent Song" => ['artist' => 'Radiohead', 'track' => 'Nonexistent Song'],
         "Radiohead\0Creep" => ['artist' => 'Radiohead', 'track' => 'Creep'],
-    ]);
+    ];
+
+    $results = $client->getTrackInfoBatch($pairs);
 
     expect($results)->toHaveCount(2)
         ->and($results["Radiohead\0Creep"]->album)->toBe('Pablo Honey')
-        ->and($results["Radiohead\0Nonexistent Song"])->toEqual(TrackMetadataData::unknown())
+        ->and($results["Radiohead\0Creep"]->needsReview)->toBeFalse()
+        ->and($results["Radiohead\0Nonexistent Song"])->toEqual(TrackMetadataData::unknown(needsReview: true))
+        ->and($results["Radiohead\0Nonexistent Song"]->needsReview)->toBeTrue()
         ->and(Cache::has($validCacheKey))->toBeTrue()
-        ->and(Cache::has($missingCacheKey))->toBeTrue();
+        ->and(Cache::has($missingCacheKey))->toBeFalse();
+
+    Http::assertSentCount(2);
+
+    // Second call must serve Creep from cache and retry Nonexistent Song over HTTP without caching the error.
+    $retriedResults = $client->getTrackInfoBatch($pairs);
+
+    expect($retriedResults["Radiohead\0Nonexistent Song"])->toEqual(TrackMetadataData::unknown(needsReview: true))
+        ->and($retriedResults["Radiohead\0Nonexistent Song"]->needsReview)->toBeTrue()
+        ->and($client->getCacheHitCount())->toBe(1)
+        ->and(Cache::has($missingCacheKey))->toBeFalse();
+
+    Http::assertSentCount(3);
 });
 
-it('returns and caches fallback track data in getTrackInfoBatch on rate limit error 29', function (): void {
+it('returns fallback with needsReview true without caching in getTrackInfoBatch on rate limit error 29', function (): void {
     Http::fake([
         'ws.audioscrobbler.com/2.0/*' => function (Request $request) {
             return match ($request['track']) {
@@ -394,7 +422,45 @@ it('returns and caches fallback track data in getTrackInfoBatch on rate limit er
 
     expect($results)->toHaveCount(2)
         ->and($results["Radiohead\0Creep"]->album)->toBe('Pablo Honey')
-        ->and($results["Radiohead\0Rate Limited Track"])->toEqual(TrackMetadataData::unknown())
+        ->and($results["Radiohead\0Rate Limited Track"])->toEqual(TrackMetadataData::unknown(needsReview: true))
+        ->and($results["Radiohead\0Rate Limited Track"]->needsReview)->toBeTrue()
         ->and(Cache::has($validCacheKey))->toBeTrue()
-        ->and(Cache::has($rateLimitedCacheKey))->toBeTrue();
+        ->and(Cache::has($rateLimitedCacheKey))->toBeFalse();
+});
+
+it('returns fallback with needsReview true without caching in getTrackInfoBatch on HTTP 500 and invalid JSON payloads', function (): void {
+    Sleep::fake();
+
+    Http::fake([
+        'ws.audioscrobbler.com/2.0/*' => function (Request $request) {
+            return match ($request['track']) {
+                'Server Error Track' => Http::response(LastFmTestHelper::fixture('error_operation_failed'), 500),
+                'Broken Json Track' => Http::response('not-valid-json', 200, ['Content-Type' => 'text/plain']),
+                default => Http::response([], 404),
+            };
+        },
+    ]);
+
+    $client = new LastFmClient;
+    $serverErrorCacheKey = LastFmClient::cacheKey('track.getinfo', [
+        'artist' => 'Radiohead',
+        'track' => 'Server Error Track',
+        'autocorrect' => 1,
+    ]);
+    $invalidJsonCacheKey = LastFmClient::cacheKey('track.getinfo', [
+        'artist' => 'Radiohead',
+        'track' => 'Broken Json Track',
+        'autocorrect' => 1,
+    ]);
+
+    $results = $client->getTrackInfoBatch([
+        "Radiohead\0Server Error Track" => ['artist' => 'Radiohead', 'track' => 'Server Error Track'],
+        "Radiohead\0Broken Json Track" => ['artist' => 'Radiohead', 'track' => 'Broken Json Track'],
+    ]);
+
+    expect($results)->toHaveCount(2)
+        ->and($results["Radiohead\0Server Error Track"])->toEqual(TrackMetadataData::unknown(needsReview: true))
+        ->and($results["Radiohead\0Broken Json Track"])->toEqual(TrackMetadataData::unknown(needsReview: true))
+        ->and(Cache::has($serverErrorCacheKey))->toBeFalse()
+        ->and(Cache::has($invalidJsonCacheKey))->toBeFalse();
 });

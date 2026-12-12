@@ -6,7 +6,8 @@
   - `LastFmClient::getTrackInfo()` y `getTrackInfoBatch()` unificados con `'autocorrect' => 1` por defecto; `LastFmTrait::getLimit()` usa `$this->fail(...)` y `SyncWeeklyChartsCommandTest` pasa completo.
   - `lastfm_api_reference.md` podado exclusivamente a los 5 endpoints del proyecto (`track.getInfo`, `user.getInfo`, `user.getRecentTracks`, `user.getWeeklyChartList`, `user.getWeeklyTrackChart`).
   - Migración `2026_12_04_000001_upgrade_last_fm_catalog_indexes.php` ya aplicada en BD local (`php artisan migrate --pretend` → `Nothing to migrate.`).
+  - Bandera `needs_review` en `last_fm_tracks` (`2026_12_12_000001_add_needs_review_to_last_fm_tracks_table.php`, `LastFmTrack`, `TrackMetadataData::$needsReview`, cero caché en errores de `LastFmClient::resolveBatch()`, `TrackMetadataResolver` y `ChartCatalogWriter`) y ajuste de aserción en `SyncWeeklyChartsCommandTest.php:114` (`expectsOutputToContain`) verificados con QA `PASS`.
   - Fix de hidratación SSR en `<ColorSchemeToggle>` (`resources/js/pages/welcome.tsx`) con `React.useSyncExternalStore` + `npm run build` compilado en `public/build/`.
-  - Quality gates completos en verde (`0` errores): `php artisan test --compact` (**64 passed, 516 assertions** — Unit + Feature + Browser), `vendor/bin/pint --dirty --test`, `npx tsc --noEmit`, `npx eslint resources/js`.
+  - Quality gates completos en verde (`0` errores): `php artisan test --compact` (**70 passed, 562 assertions** — Unit + Feature + Browser), `vendor/bin/pint --dirty --test`, `npx tsc --noEmit`, `npx eslint resources/js`.
 - **Pendientes manuales (requieren aprobación del usuario):**
-  1. Probar `php artisan lastfm:sync-weekly` contra la API real / BD local.
+  1. Probar `php artisan lastfm:sync-weekly` contra la API real / BD local (y limpiar si hace falta caché viejo con fallbacks cacheados antes de este cambio).

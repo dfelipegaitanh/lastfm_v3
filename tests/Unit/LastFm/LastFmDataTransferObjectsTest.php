@@ -125,7 +125,24 @@ it('hydrates TrackMetadataData for full track, missing album, single-tag quirk, 
 
     expect($unknown->album)->toBe('Unknown Album')
         ->and($unknown->albumMbid)->toBeNull()
-        ->and($unknown->tags)->toBe([]);
+        ->and($unknown->tags)->toBe([])
+        ->and($unknown->needsReview)->toBeFalse();
+
+    $unknownNeedsReview = TrackMetadataData::unknown(needsReview: true);
+
+    expect($unknownNeedsReview->album)->toBe(TrackMetadataData::UNKNOWN_ALBUM)
+        ->and($unknownNeedsReview->needsReview)->toBeTrue();
+
+    $fromFallbackPayload = TrackMetadataData::fromApi([
+        'name' => 'Missing Song',
+        'artist' => ['name' => 'Radiohead'],
+        '_needs_review' => true,
+    ]);
+
+    expect($fromFallbackPayload->album)->toBe(TrackMetadataData::UNKNOWN_ALBUM)
+        ->and($fromFallbackPayload->needsReview)->toBeTrue()
+        ->and($full->needsReview)->toBeFalse()
+        ->and($withoutAlbum->needsReview)->toBeFalse();
 });
 
 it('composes EnrichedChartTrackData with entry and metadata without presentation helpers', function (): void {

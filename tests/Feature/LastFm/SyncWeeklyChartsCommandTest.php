@@ -111,7 +111,7 @@ it('returns FAILURE exit code with zero HTTP calls when no user is provided or c
     Http::fake();
 
     $this->artisan('lastfm:sync-weekly')
-        ->expectsOutput('No se especificó un usuario')
+        ->expectsOutputToContain('No se especificó un usuario')
         ->assertFailed();
 
     Http::assertNothingSent();

@@ -9,6 +9,7 @@
 3. **`cache:clear` es destructivo para la API:** `LastFmClient` usa `rememberForever` sobre `file`. Nunca limpiar caché sin aprobación explícita.
 4. **Cero llamadas HTTP reales en tests:** usar siempre `Http::fake()` + `Http::preventStrayRequests()`. Para inspeccionar `api_key`/`format` inyectados por `withQueryParameters()`, usar `LastFmTestHelper::queryParams($request)` (no `$request['key']`); para pruebas de error HTTP 500 usar `Sleep::fake()` porque `retry(2, 200)` reintenta 2 veces.
 5. **PHP 8.4 `#[Deprecated]`:** no soporta `TARGET_CLASS` (da `FatalError` sobre clases); usar `@deprecated` en PHPDoc de clase y `#[Deprecated]` + `@deprecated` en métodos/funciones/constantes.
+6. **Commands con `$this->fail('...')`:** Laravel imprime formato decorado (`ERROR ...`), así que los tests Artisan deben usar `expectsOutputToContain(...)` y nunca `expectsOutput(...)` estricto (`LastFmTrait` / `SyncWeeklyChartsCommandTest`).
 
 ## Trampas activas de Frontend y Tooling
 

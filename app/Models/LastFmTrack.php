@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['name', 'mbid', 'last_fm_artist_id', 'last_fm_album_id'])]
+#[Fillable(['name', 'mbid', 'needs_review', 'last_fm_artist_id', 'last_fm_album_id'])]
 #[Hidden(['created_at', 'updated_at'])]
 final class LastFmTrack extends Model
 {
@@ -48,5 +48,15 @@ final class LastFmTrack extends Model
         $query->whereHas('artist', function (Builder $artistQuery) use ($artistName): void {
             $artistQuery->where('name', $artistName);
         });
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'needs_review' => 'boolean',
+        ];
     }
 }
