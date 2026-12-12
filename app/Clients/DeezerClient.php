@@ -89,10 +89,10 @@ final class DeezerClient
         $this->oauthUrl = is_string($oauthUrl) && mb_trim($oauthUrl) !== ''
             ? mb_rtrim(mb_trim($oauthUrl), '/')
             : 'https://connect.deezer.com/oauth';
-        $this->appId = self::normalizeConfigScalar(config('services.deezer.app_id'));
-        $this->appSecret = self::normalizeConfigScalar(config('services.deezer.app_secret'));
-        $this->redirectUri = self::normalizeConfigScalar(config('services.deezer.redirect_uri'));
-        $this->accessToken = self::normalizeConfigScalar(config('services.deezer.access_token'));
+        $this->appId = $this->normalizeConfigScalar(config('services.deezer.app_id'));
+        $this->appSecret = $this->normalizeConfigScalar(config('services.deezer.app_secret'));
+        $this->redirectUri = $this->normalizeConfigScalar(config('services.deezer.redirect_uri'));
+        $this->accessToken = $this->normalizeConfigScalar(config('services.deezer.access_token'));
         $this->defaultUserId = is_string($userId) && mb_trim($userId) !== ''
             ? mb_trim($userId)
             : 'me';
@@ -333,7 +333,7 @@ final class DeezerClient
             );
         }
 
-        $resolvedRedirectUri = self::normalizeConfigScalar($redirectUri) ?? $this->redirectUri;
+        $resolvedRedirectUri = $this->normalizeConfigScalar($redirectUri) ?? $this->redirectUri;
 
         if ($resolvedRedirectUri === null) {
             throw new DeezerApiException(
@@ -701,7 +701,7 @@ final class DeezerClient
         return $this->parseBooleanResponse($response, $endpoint, 'POST', $params);
     }
 
-    private static function normalizeConfigScalar(mixed $value): ?string
+    private function normalizeConfigScalar(mixed $value): ?string
     {
         if (is_int($value)) {
             return (string) $value;
@@ -787,7 +787,7 @@ final class DeezerClient
             'index' => $index,
         ];
 
-        if ($order !== null) {
+        if ($order instanceof \App\Enums\Deezer\DeezerSearchOrder) {
             $params['order'] = $order->value;
         }
 
@@ -1090,7 +1090,7 @@ final class DeezerClient
 
     private function resolveOptionalAccessToken(?string $accessToken): ?string
     {
-        $explicit = self::normalizeConfigScalar($accessToken);
+        $explicit = $this->normalizeConfigScalar($accessToken);
 
         return $explicit ?? $this->accessToken;
     }
