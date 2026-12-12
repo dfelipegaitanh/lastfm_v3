@@ -16,19 +16,20 @@
 
 ## Inventario del Brain (`.agents/brain/`)
 
-- **Semántica Backend:** `domain-truth.md` (7 tablas, `lastfm:sync-weekly`, `LastFmClient`, caché `lastfm:*`, config, prohibiciones).
+- **Semántica Backend:** `domain-truth.md` (7 tablas `last_fm_*`, `lastfm:sync-weekly`, `LastFmClient`, `DeezerClient`, caché `lastfm:*`/`deezer:*`, config, prohibiciones).
 - **Semántica Frontend:** `frontend-truth.md` (Vite 8, React 19 + Compiler, Inertia v3, Tailwind v4 `light-dark()`, 27 primitivos `shadcn/ui`, `tsconfig.json`, `eslint.config.js`).
 - **Decisiones (ADRs):**
   - `decisions/0001-sync-pipeline-and-cache.md`
   - `decisions/0002-contract-first-architecture.md`
   - `decisions/0003-frontend-design-system-and-tooling.md`
   - `decisions/0004-lastfm-sync-parallel-pipeline.md`
-- **Contratos:** `contracts/_template.md`, `contracts/lastfm-sync.md` + un archivo por pantalla/endpoint Inertia.
+- **Contratos:** `contracts/_template.md`, `contracts/lastfm-sync.md`, `contracts/deezer-client.md` + un archivo por pantalla/endpoint Inertia.
 - **Episódica:** `lessons/gotchas.md` — Trampas reales (backend + frontend) y deuda técnica rastreada.
 - **Trabajo en curso:** `specs/active.md` — Estado actual de la rama y próximos objetivos.
 - **Gobernanza:** `PROTOCOL.md` — Permisos, *Learning Loop* y dieta de tamaño.
 
 ## Referencias externas (no duplicar aquí)
 - API de Last.fm: `lastfm_api_reference.md` (raíz del repo)
+- Integración Deezer: `docs/deezer-integration.md`
 - Reglas de orquestación: `AGENTS.md` (raíz del repo)
 - Workflow reutilizable de documentación PHP: `.agents/workflows/doc-php-reference.py` (`run_workflow`)

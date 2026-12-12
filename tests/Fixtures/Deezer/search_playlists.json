@@ -1,0 +1,24 @@
+{
+  "data": [
+    {
+      "id": 908622995,
+      "title": "90s Alternative Essentials",
+      "public": true,
+      "nb_tracks": 40,
+      "link": "https://www.deezer.com/playlist/908622995",
+      "picture": "https://api.deezer.com/playlist/908622995/image",
+      "picture_medium": "https://e-cdns-images.dzcdn.net/images/playlist/90s/250x250.jpg",
+      "picture_big": "https://e-cdns-images.dzcdn.net/images/playlist/90s/500x500.jpg",
+      "checksum": "a1b2c3d4e5f6",
+      "tracklist": "https://api.deezer.com/playlist/908622995/tracks",
+      "user": {
+        "id": 51234,
+        "name": "Editorial Rock",
+        "tracklist": "https://api.deezer.com/user/51234/flow",
+        "type": "user"
+      },
+      "type": "playlist"
+    }
+  ],
+  "total": 1
+}

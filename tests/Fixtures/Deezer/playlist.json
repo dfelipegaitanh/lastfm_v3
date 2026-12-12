@@ -1,0 +1,60 @@
+{
+  "id": 908622995,
+  "title": "Weekly Last.fm Favorites",
+  "description": "Synced from weekly charts",
+  "duration": 544,
+  "public": true,
+  "is_loved_track": false,
+  "collaborative": false,
+  "nb_tracks": 2,
+  "fans": 12,
+  "link": "https://www.deezer.com/playlist/908622995",
+  "picture": "https://api.deezer.com/playlist/908622995/image",
+  "picture_medium": "https://e-cdns-images.dzcdn.net/images/playlist/weekly/250x250.jpg",
+  "picture_big": "https://e-cdns-images.dzcdn.net/images/playlist/weekly/500x500.jpg",
+  "checksum": "ff00ee11dd22",
+  "tracklist": "https://api.deezer.com/playlist/908622995/tracks",
+  "creator": {
+    "id": 778899,
+    "name": "Felipe",
+    "tracklist": "https://api.deezer.com/user/778899/flow",
+    "type": "user"
+  },
+  "tracks": {
+    "data": [
+      {
+        "id": 3135556,
+        "title": "Harder, Better, Faster, Stronger",
+        "duration": 224,
+        "rank": 943120,
+        "explicit_lyrics": false,
+        "artist": {
+          "id": 27,
+          "name": "Daft Punk"
+        },
+        "album": {
+          "id": 302127,
+          "title": "Discovery"
+        },
+        "type": "track"
+      },
+      {
+        "id": 3135553,
+        "title": "One More Time",
+        "duration": 320,
+        "rank": 985000,
+        "explicit_lyrics": false,
+        "artist": {
+          "id": 27,
+          "name": "Daft Punk"
+        },
+        "album": {
+          "id": 302127,
+          "title": "Discovery"
+        },
+        "type": "track"
+      }
+    ]
+  },
+  "type": "playlist"
+}

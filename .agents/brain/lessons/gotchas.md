@@ -10,6 +10,8 @@
 4. **Cero llamadas HTTP reales en tests:** usar siempre `Http::fake()` + `Http::preventStrayRequests()`. Para inspeccionar `api_key`/`format` inyectados por `withQueryParameters()`, usar `LastFmTestHelper::queryParams($request)` (no `$request['key']`); para pruebas de error HTTP 500 usar `Sleep::fake()` porque `retry(2, 200)` reintenta 2 veces.
 5. **PHP 8.4 `#[Deprecated]`:** no soporta `TARGET_CLASS` (da `FatalError` sobre clases); usar `@deprecated` en PHPDoc de clase y `#[Deprecated]` + `@deprecated` en métodos/funciones/constantes.
 6. **Commands con `$this->fail('...')`:** Laravel imprime formato decorado (`ERROR ...`), así que los tests Artisan deben usar `expectsOutputToContain(...)` y nunca `expectsOutput(...)` estricto (`LastFmTrait` / `SyncWeeklyChartsCommandTest`).
+7. **`Http::fake()` en `DELETE` y Xdebug PHP 8.4:** `DELETE` con `withQueryParameters()` deja `$request->data()` vacío (`$request['songs']` falla); leer vía `parse_url` + `parse_str`. Además, evitar capturar variables por referencia (`use (&$var)`) dentro de closures de `Http::fake()` bajo PHP 8.4 + Xdebug 3.4 alpha (usar `Http::recorded()`).
+8. **`pint --dirty --test` no cubre archivos untracked:** al auditar archivos PHP recién creados sin `git add`, pasar explícitamente las rutas nuevas a `vendor/bin/pint --test`.
 
 ## Trampas activas de Frontend y Tooling
 

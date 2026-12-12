@@ -8,6 +8,8 @@
   - Migración `2026_12_04_000001_upgrade_last_fm_catalog_indexes.php` ya aplicada en BD local (`php artisan migrate --pretend` → `Nothing to migrate.`).
   - Bandera `needs_review` en `last_fm_tracks` (`2026_12_12_000001_add_needs_review_to_last_fm_tracks_table.php`, `LastFmTrack`, `TrackMetadataData::$needsReview`, cero caché en errores de `LastFmClient::resolveBatch()`, `TrackMetadataResolver` y `ChartCatalogWriter`) y ajuste de aserción en `SyncWeeklyChartsCommandTest.php:114` (`expectsOutputToContain`) verificados con QA `PASS`.
   - Fix de hidratación SSR en `<ColorSchemeToggle>` (`resources/js/pages/welcome.tsx`) con `React.useSyncExternalStore` + `npm run build` compilado en `public/build/`.
-  - Quality gates completos en verde (`0` errores): `php artisan test --compact` (**70 passed, 562 assertions** — Unit + Feature + Browser), `vendor/bin/pint --dirty --test`, `npx tsc --noEmit`, `npx eslint resources/js`.
-- **Pendientes manuales (requieren aprobación del usuario):**
+  - Cliente HTTP Deezer completo (`App\Clients\DeezerClient`, `DeezerServiceProvider`, `DeezerApiException`, `DeezerSearchOrder`, 6 DTOs en `app/Data/Deezer/`, bloque `'deezer'` en `config/services.php` + `.env.example`, 17 fixtures y 25 tests en `tests/{Unit,Feature}/Deezer/`) + guía de integración en `docs/deezer-integration.md`, verificados con QA `PASS`.
+  - Quality gates completos en verde (`0` errores): `php artisan test --compact` (**95 passed, 777 assertions** — Unit + Feature + Browser), `vendor/bin/pint --dirty --test` + Pint sobre archivos nuevos Deezer, `npx tsc --noEmit`, `npx eslint resources/js`.
+- **Pendientes manuales / siguientes pasos:**
   1. Probar `php artisan lastfm:sync-weekly` contra la API real / BD local (y limpiar si hace falta caché viejo con fallbacks cacheados antes de este cambio).
+  2. Para avanzar con la exportación Last.fm → Deezer (`docs/deezer-integration.md`): definir migraciones (`deezer_track_matches`, `deezer_playlists`), `ResolveDeezerTracksAction` y comando `deezer:export-weekly {user?} {--limit=} {--dry-run}`.

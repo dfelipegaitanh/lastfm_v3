@@ -1,0 +1,26 @@
+{
+  "data": [
+    {
+      "id": 14881167,
+      "title": "Pablo Honey",
+      "link": "https://www.deezer.com/album/14881167",
+      "cover": "https://api.deezer.com/album/14881167/image",
+      "cover_medium": "https://e-cdns-images.dzcdn.net/images/cover/pablo/250x250.jpg",
+      "cover_big": "https://e-cdns-images.dzcdn.net/images/cover/pablo/500x500.jpg",
+      "md5_image": "c3f8a6e2e4d5f1b2c3d4e5f60718293a",
+      "genre_id": 152,
+      "nb_tracks": 12,
+      "record_type": "album",
+      "tracklist": "https://api.deezer.com/album/14881167/tracks",
+      "explicit_lyrics": true,
+      "artist": {
+        "id": 399,
+        "name": "Radiohead",
+        "link": "https://www.deezer.com/artist/399",
+        "type": "artist"
+      },
+      "type": "album"
+    }
+  ],
+  "total": 1
+}
