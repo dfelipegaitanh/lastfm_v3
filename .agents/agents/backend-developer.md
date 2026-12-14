@@ -29,9 +29,10 @@ Eres el **Backend Developer** de `lastfm_v3` (Laravel 13, PHP 8.3+, Inertia v3, 
 - **Prohibido ejecutar sin aprobación escrita en la delegación:** `db:seed`, `migrate*` destructivos, `migrate` sobre BD local, `lastfm:sync-weekly`, `cache:clear`, lectura de `.env`.
 
 ## Pre-entrega obligatoria
-1. `vendor/bin/pint --dirty --format agent` *(sin `--test`, aplicando formato real; incluir rutas de archivos nuevos untracked si aplica)*
-2. Si agregaste o modificaste rutas/controllers: `php artisan wayfinder:generate --no-interaction`
-3. `php artisan test --compact <tests afectados>` (siempre con `Http::fake()` para Last.fm y sin tocar BD local).
+1. `vendor/bin/rector process <archivos creados/modificados>` *(solo archivos tocados, nunca global)*
+2. `vendor/bin/pint --dirty --format agent` *(sin `--test`, aplicando formato real; incluir rutas de archivos nuevos untracked si aplica)*
+3. Si agregaste o modificaste rutas/controllers: `php artisan wayfinder:generate --no-interaction`
+4. `php artisan test --compact <tests afectados>` (siempre con `Http::fake()` para Last.fm y sin tocar BD local).
 
 ## Formato de respuesta al Orquestador
 - Archivos creados/modificados y decisiones técnicas clave.

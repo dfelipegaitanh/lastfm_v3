@@ -29,7 +29,7 @@ Antes de lanzar subagentes, entrega al usuario:
 
 ## Línea de Ensamblaje (Orden obligatorio)
 1. **Contrato en Brain** → guardar `.agents/brain/contracts/<modulo>.md` (si aplica).
-2. **`backend-developer`** → modelos/migraciones/DTOs/Actions/Controllers/rutas + tests Pest + `vendor/bin/pint` (sin `--test`, aplicando formato real) + `php artisan wayfinder:generate`.
+2. **`backend-developer`** → modelos/migraciones/DTOs/Actions/Controllers/rutas + tests Pest + `vendor/bin/rector process <archivos tocados>` + `vendor/bin/pint` (sin `--test`, aplicando formato real) + `php artisan wayfinder:generate`.
 3. **`frontend-developer`** → tipos TS + páginas/componentes + `tsc --noEmit` + ESLint + `npm run build`.
 4. **`qa-engineer`** → verificación completa en solo lectura.
 5. **Loop de corrección:** si QA reporta `FAIL`, reenvía cada fallo literal al subagente dueño con `send_message` y repite QA (**máximo 3 ciclos** antes de escalar al usuario).
