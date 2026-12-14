@@ -29,7 +29,7 @@ Antes de lanzar subagentes, entrega al usuario:
 
 ## Línea de Ensamblaje (Orden obligatorio)
 1. **Contrato en Brain** → guardar `.agents/brain/contracts/<modulo>.md` (si aplica).
-2. **`backend-developer`** → modelos/migraciones/DTOs/Actions/Controllers/rutas + tests Pest + Pint + `php artisan wayfinder:generate`.
+2. **`backend-developer`** → modelos/migraciones/DTOs/Actions/Controllers/rutas + tests Pest + `vendor/bin/pint` (sin `--test`, aplicando formato real) + `php artisan wayfinder:generate`.
 3. **`frontend-developer`** → tipos TS + páginas/componentes + `tsc --noEmit` + ESLint + `npm run build`.
 4. **`qa-engineer`** → verificación completa en solo lectura.
 5. **Loop de corrección:** si QA reporta `FAIL`, reenvía cada fallo literal al subagente dueño con `send_message` y repite QA (**máximo 3 ciclos** antes de escalar al usuario).
@@ -40,7 +40,7 @@ Antes de lanzar subagentes, entrega al usuario:
 ## Comandos que Requieren Aprobación Explícita del Usuario
 Nunca ejecutes ni autorices a un subagente a ejecutar sin aprobación explícita del usuario:
 - `php artisan db:seed`, `migrate:fresh`, `migrate:refresh`, `migrate:reset`, `migrate:rollback`, `db:wipe`
-- `php artisan migrate` sobre BD local (solo tras revisar `migrate --pretend`)
+- `php artisan migrate` sobre BD local (sin `--pretend` al ejecutar la migración final; `--pretend` solo como chequeo previo)
 - `php artisan lastfm:sync-weekly`
 - `php artisan cache:clear` / `cache:forget lfm.*`
 - Cualquier lectura o volcado de `.env`
