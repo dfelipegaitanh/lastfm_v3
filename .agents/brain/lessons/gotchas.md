@@ -12,6 +12,8 @@
 6. **Commands con `$this->fail('...')`:** Laravel imprime formato decorado (`ERROR ...`), así que los tests Artisan deben usar `expectsOutputToContain(...)` y nunca `expectsOutput(...)` estricto (`LastFmTrait` / `SyncWeeklyChartsCommandTest`).
 7. **`Http::fake()` en `DELETE` y Xdebug PHP 8.4:** `DELETE` con `withQueryParameters()` deja `$request->data()` vacío (`$request['songs']` falla); leer vía `parse_url` + `parse_str`. Además, evitar capturar variables por referencia (`use (&$var)`) dentro de closures de `Http::fake()` bajo PHP 8.4 + Xdebug 3.4 alpha (usar `Http::recorded()`).
 8. **`pint --dirty --test` no cubre archivos untracked:** al auditar archivos PHP recién creados sin `git add`, pasar explícitamente las rutas nuevas a `vendor/bin/pint --test`.
+9. **`Collection::filter(is_array(...))` lanza `ArgumentCountError`:** Laravel `Collection::filter()` (`Arr::where()`) pasa `($value, $key)` mediante `ARRAY_FILTER_USE_BOTH`, por lo que usar *first-class callables* de funciones internas PHP de 1 parámetro (`is_array(...)`, `is_string(...)`) falla en runtime; usar closures explícitos (`static fn (mixed $item): bool => is_array($item)`).
+10. **Modelos Gemini en Free Tier:** `gemini-4-neon` tiene límite `0` de tokens por minuto en Free Tier (`HTTP 429`); usar `gemini-4-hydrogen` como default en `config/services.php` (`services.gemini.model`) y `.env.example`.
 
 ## Trampas activas de Frontend y Tooling
 

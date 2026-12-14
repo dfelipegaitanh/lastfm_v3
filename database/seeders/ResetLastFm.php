@@ -10,6 +10,7 @@ use App\Models\LastFmChart;
 use App\Models\LastFmTag;
 use App\Models\LastFmTrack;
 use App\Models\LastFmTrackPlaycounts;
+use App\Models\LastFmTrackReview;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -26,6 +27,7 @@ final class ResetLastFm extends Seeder
             LastFmArtist::truncate();
             LastFmTrack::truncate();
             LastFmTrackPlaycounts::truncate();
+            LastFmTrackReview::truncate();
             LastFmAlbum::truncate();
             LastFmTag::truncate();
             DB::table('last_fm_tag_last_fm_track')->truncate();

@@ -32,6 +32,11 @@ final class LastFmTrack extends Model
         return $this->hasMany(LastFmTrackPlaycounts::class, 'last_fm_track_id');
     }
 
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(LastFmTrackReview::class, 'last_fm_track_id');
+    }
+
     public function tags(): BelongsToMany
     {
         return $this->belongsToMany(

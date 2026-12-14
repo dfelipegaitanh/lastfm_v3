@@ -57,4 +57,15 @@ return [
         'cache_ttl' => (int) env('DEEZER_CACHE_TTL', 86400),
     ],
 
+    'gemini' => [
+        'api_key' => env('GEMINI_API_KEY'),
+        'backup_api_keys' => array_values(array_filter(
+            array_map(trim(...), explode(',', (string) env('GEMINI_BACKUP_API_KEYS', ''))),
+            static fn (string $key): bool => $key !== '',
+        )),
+        'url' => env('GEMINI_API_URL', 'https://generativelanguage.googleapis.com/v1'),
+        'model' => env('GEMINI_MODEL', 'gemini-4-hydrogen'),
+        'timeout' => (int) env('GEMINI_TIMEOUT', 60),
+    ],
+
 ];

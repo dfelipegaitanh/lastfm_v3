@@ -24,9 +24,12 @@
 | `DEEZER_ACCESS_TOKEN` / `USER_ID` | `services.deezer.access_token`, `user_id` | `null` / `me` | Token por defecto y usuario destino en mutaciones de playlist. |
 | `DEEZER_CACHE_TTL` | `services.deezer.cache_ttl` | `86400` | TTL en segundos para caché `deezer:*` (`0` desactiva lectura/escritura). |
 
-- Leer **siempre** con `config('services.lastfm.*')` o `config('services.deezer.*')`. Prohibido `env()` fuera de `config/`.
+- Leer **siempre** con `config('services.lastfm.*')`, `config('services.deezer.*')` o `config('services.gemini.*')`. Prohibido `env()` fuera de `config/`.
 
-## 3. Esquema Real de Base de Datos (7 tablas de dominio `last_fm_*`)
+### Configuración Gemini (`config/services.php`, bloque `'gemini'`)
+- `GEMINI_API_KEY` (`services.gemini.api_key`), `GEMINI_BACKUP_API_KEYS` (`services.gemini.backup_api_keys`, CSV), `GEMINI_API_URL` (`services.gemini.url`, default `https://generativelanguage.googleapis.com/v1`), `GEMINI_MODEL` (`services.gemini.model`, default `gemini-4-hydrogen`), `GEMINI_TIMEOUT` (`services.gemini.timeout`, default `60`).
+
+## 3. Esquema Real de Base de Datos (8 tablas + 1 vista SQL de dominio `last_fm_*`)
 
 | Tabla | Modelo (`App\Models\*`) | Columnas clave | Índices / Restricciones |
 | :--- | :--- | :--- | :--- |
@@ -37,6 +40,8 @@
 | `last_fm_track_playcounts` | `LastFmTrackPlaycounts` | `id`, `last_fm_track_id`, `last_fm_chart_id`, `playcount` (int), `rank` (unsigned, nullable), timestamps | UNIQUE `lfm_playcounts_chart_track_unique` (`last_fm_chart_id`, `last_fm_track_id`) |
 | `last_fm_tags` | `LastFmTag` | `id`, `name`, timestamps | UNIQUE `lfm_tags_name_unique` (`name`) |
 | `last_fm_tag_last_fm_track` | *(pivot)* | `id`, `last_fm_tag_id`, `last_fm_track_id`, timestamps | UNIQUE `lfm_tag_track_unique` (`last_fm_tag_id`, `last_fm_track_id`); FKs con `cascadeOnDelete` |
+| `last_fm_track_reviews` | `LastFmTrackReview` | `id`, `last_fm_track_id`, `status` (`varchar(16)`, default `'pending'`, cast `CatalogReviewStatus`), `suggested_*`, `reason`, `confidence`, `deezer_*`, `deezer_verified` (bool), timestamps | INDEX en `last_fm_track_id`, `status`, `deezer_verified` *(migración `2026_12_13_000001`)* |
+| `last_fm_catalog_review_candidates` | *(vista SQL)* | `track_id`, `artist_id`, `artist_name`, `album_id`, `album_name`, `track_name`, `needs_review` | Excluye tracks con revisión `pending`/`dismissed`; filtra `needs_review = 1` o `(`, `)`, `[`, `]` en track/álbum |
 
 ### Invariantes de dominio que nunca se pueden violar
 1. **`play_count_limit` y `period` son parte de la identidad de cada chart.** Toda consulta sobre `last_fm_charts` debe filtrar por `user` + `play_count_limit` + `period` (como `LastFmChart::existingCharts($user, $limit, $period)`), o mezclará rankings de límites o granularidades distintas.
@@ -82,9 +87,16 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
 - **Transporte y Caché (`deezer:*`):** `GET` REST usa `retry(2, 200, throw: false)` y caché con TTL `services.deezer.cache_ttl` (`Cache::put()`); `POST`/`DELETE` y `exchangeAuthorizationCode()` omiten `retry()` y nunca cachean. `getPlaylist()`, `getPlaylistTracks()` y `getUserPlaylists()` usan `cache: false`. `sanitizeParams()` elimina `access_token`, `secret` y `code`.
 - **Métodos activos:** Track (`getTrack`), Album (`getAlbum`, `getAlbumTracks`), Artist (`getArtist`, `getArtistTopTracks`, `getArtistAlbums`), Search (`search`, `searchTracks`, `searchTrackByMetadata`, `searchTracksBatch` con `Http::pool()` `concurrency: 5`, `searchAlbums`, `searchArtists`, `searchPlaylists`), Playlist (`getPlaylist`, `getPlaylistTracks`, `getUserPlaylists`, `createPlaylist`, `updatePlaylist`, `deletePlaylist`, `addTracksToPlaylist`, `removeTracksFromPlaylist` en lotes de `50`) y OAuth (`getAuthorizationUrl`, `exchangeAuthorizationCode`). *(Nota: portal Deezer mantiene bloqueada la creación de nuevas Apps OAuth desde 2024; catálogo público funciona sin token).*
 
+## 5c. Cliente HTTP Gemini y Auditoría de Catálogo (`App\Clients\GeminiClient`, `lastfm:audit-catalog`)
+
+- **Contrato:** `.agents/brain/contracts/catalog-review.md` (Fase 1 completada; Fase 2 Tests y Fase 3 UI pendientes).
+- **Singleton y Soporte:** `GeminiServiceProvider` (registrado en `bootstrap/providers.php`), `App\Exceptions\GeminiApiException` (`isQuotaOrRateLimit()`, `isAuthError()`, `isRetryableWithAnotherKey()`), `App\Data\Gemini\TrackNormalizationSuggestionData`, `App\Enums\LastFm\CatalogReviewStatus`.
+- **Transporte y Failover:** `POST {baseUrl}/interactions` con `x-goog-api-key`, `store: false`, `response_format` JSON Schema estricto y rotación automática en memoria (`$currentKeyIndex`) sobre `[api_key, ...backup_api_keys]` ante `429`/`401`/`403` o `RESOURCE_EXHAUSTED`/`API_KEY_INVALID`/`quota` sin exponer keys.
+- **Pipeline (`AuditCatalogAction` + `ResolveTrackReviewAction`):** lee vista `last_fm_catalog_review_candidates` → pre-filtro gratuito `DeezerClient::searchTracksBatch()` → lotes a `GeminiClient::normalizeTracksBatch()` → re-validación en Deezer (`searchTracksBatch`) → `last_fm_track_reviews`. `ResolveTrackReviewAction::approve()` fusiona `last_fm_track_playcounts` por `last_fm_chart_id` y migra tags dentro de `DB::transaction()`.
+
 ## 6. Reset de Datos y Rutas Actuales
 
-- **Reset (`database/seeders/ResetLastFm.php`):** llamado por `DatabaseSeeder`. Hace `TRUNCATE` de las 7 tablas `last_fm_*` dentro de `Schema::withoutForeignKeyConstraints()`. No toca `users` ni la caché. Debe actualizarse si una migración agrega o elimina una tabla del dominio.
+- **Reset (`database/seeders/ResetLastFm.php`):** llamado por `DatabaseSeeder`. Hace `TRUNCATE` de las 8 tablas `last_fm_*` (incluyendo `last_fm_track_reviews`) dentro de `Schema::withoutForeignKeyConstraints()`. No toca `users` ni la caché. Debe actualizarse si una migración agrega o elimina una tabla del dominio.
 - **Rutas (`routes/web.php`):** solo existe `GET /` (`name('home')`) devolviendo `Inertia::render('welcome')` (directorio estático actual funcional, sin props de backend).
 - **Tests:** `phpunit.xml` corre `Unit`, `Feature` y `Browser` (`tests/Browser`) con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Suite Pest activa: `99` tests (`806` assertions) — `HomePageTest`, `HomePageBrowserTest`, `LastFmChartModelTest`, suite Last.fm (`tests/{Unit,Feature}/LastFm/*`, `14` fixtures) y suite Deezer (`tests/{Unit,Feature}/Deezer/*`, `17` fixtures en `tests/Fixtures/Deezer/`). *(Nota: la suite `Browser` consume `public/build/`, ejecutar `npm run build` tras cambios en `resources/`).*
 
