@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use function array_chunk;
 use function count;
 use function max;
+use function sprintf;
 
 final class AuditCatalogAction
 {
@@ -28,7 +29,7 @@ final class AuditCatalogAction
 
     /**
      * @param  ?Closure(array<string, mixed>): void  $onProposal
-     * @param  ?Closure(string, int, int): void  $onProgress
+     * @param  ?Closure(string, int, int, ?string=): void  $onProgress
      */
     public function execute(
         int $limit = 300,
@@ -110,7 +111,7 @@ final class AuditCatalogAction
 
     /**
      * @param  Collection<int, CatalogReviewCandidateData>  $candidates
-     * @param  ?Closure(string, int, int): void  $onProgress
+     * @param  ?Closure(string, int, int, ?string=): void  $onProgress
      * @return array{0: array<int, array{candidate: CatalogReviewCandidateData, suggestion: TrackNormalizationSuggestionData}>, 1: int}
      */
     private function evaluateWithGemini(Collection $candidates, int $batchSize, ?Closure $onProgress = null): array
@@ -122,17 +123,21 @@ final class AuditCatalogAction
         $total = $candidates->count();
         $processed = 0;
 
-        if ($onProgress instanceof Closure) {
-            $onProgress('gemini', 0, $total);
-        }
-
         $candidatesById = $candidates->keyBy('trackId');
         $proposals = [];
         $keptByGemini = 0;
+        $chunks = array_chunk($candidates->all(), $batchSize);
+        $totalBatches = count($chunks);
 
-        foreach (array_chunk($candidates->all(), $batchSize) as $chunk) {
+        foreach ($chunks as $batchIndex => $chunk) {
+            $batchMessage = sprintf('Lote %d/%d', $batchIndex + 1, $totalBatches);
+
+            if ($onProgress instanceof Closure) {
+                $onProgress('gemini', $processed, $total, $batchMessage);
+            }
+
             $suggestions = $this->geminiClient->normalizeTracksBatch($chunk);
-            dd($suggestions);
+            // dd($suggestions);
 
             foreach ($suggestions as $suggestion) {
                 $candidate = $candidatesById->get($suggestion->trackId);
@@ -156,7 +161,7 @@ final class AuditCatalogAction
             $processed += count($chunk);
 
             if ($onProgress instanceof Closure) {
-                $onProgress('gemini', $processed, $total);
+                $onProgress('gemini', $processed, $total, $batchMessage);
             }
         }
 

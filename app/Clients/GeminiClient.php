@@ -132,6 +132,7 @@ final class GeminiClient
         }
 
         $payload = $this->buildInteractionsPayload($candidates);
+        // dd($payload);
         $totalKeys = count($this->apiKeys);
         $lastException = null;
 

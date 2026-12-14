@@ -63,7 +63,7 @@ final class AuditCatalog extends Command
                     $proposals[] = $proposal;
                 }
             },
-            onProgress: function (string $stage, int $processed, int $total) use (&$progressBar, &$activeStage, $stageLabels): void {
+            onProgress: function (string $stage, int $processed, int $total, ?string $message = null) use (&$progressBar, &$activeStage, $stageLabels): void {
                 if ($total <= 0) {
                     return;
                 }
@@ -77,10 +77,12 @@ final class AuditCatalog extends Command
                     $activeStage = $stage;
                     $this->line($stageLabels[$stage] ?? $stage);
                     $progressBar = $this->output->createProgressBar($total);
-                    $progressBar->setFormat(' %current%/%max% [%bar%] %percent:3s%% · %elapsed:6s% / ~%estimated:-6s%');
+                    $progressBar->setFormat(' %current%/%max% [%bar%] %percent:3s%% · %elapsed:6s% / ~%estimated:-6s%%message%');
+                    $progressBar->setMessage('');
                     $progressBar->start();
                 }
 
+                $progressBar?->setMessage($message !== null && $message !== '' ? ' · '.$message : '');
                 $progressBar?->setProgress(min($processed, $total));
 
                 if ($processed >= $total && $progressBar instanceof ProgressBar) {
@@ -91,6 +93,11 @@ final class AuditCatalog extends Command
                 }
             },
         );
+
+        if ($progressBar instanceof ProgressBar) {
+            $progressBar->finish();
+            $this->newLine();
+        }
 
         if ($dryRun) {
             $this->newLine();
