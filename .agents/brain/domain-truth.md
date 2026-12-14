@@ -89,10 +89,10 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
 
 ## 5c. Cliente HTTP Gemini y Auditoría de Catálogo (`App\Clients\GeminiClient`, `lastfm:audit-catalog`)
 
-- **Contrato:** `.agents/brain/contracts/catalog-review.md` (Fases 1, 1.1 y 1.2 completadas; Fase 2 Tests y Fase 3 UI pendientes).
+- **Contrato:** `.agents/brain/contracts/catalog-review.md` (Fases 1, 1.1, 1.2 y 1.3 completadas; Fase 2 Tests y Fase 3 UI pendientes).
 - **Singleton y Soporte:** `GeminiServiceProvider` (registrado en `bootstrap/providers.php`), `App\Exceptions\GeminiApiException` (`isQuotaOrRateLimit()`, `isAuthError()`, `isRetryableWithAnotherKey()`), `App\Data\Gemini\TrackNormalizationSuggestionData`, `App\Enums\LastFm\CatalogReviewStatus`.
 - **Transporte y Failover:** `POST {baseUrl}/interactions` con `x-goog-api-key`, `store: false`, `response_format` JSON Schema estricto y rotación automática en memoria (`$currentKeyIndex`) sobre `[api_key, ...backup_api_keys]` ante `429`/`401`/`403` o `RESOURCE_EXHAUSTED`/`API_KEY_INVALID`/`quota` sin exponer keys.
-- **Pipeline (`AuditCatalogAction` + `ResolveTrackReviewAction`):** lee vista `last_fm_catalog_review_candidates` → pre-filtro gratuito `DeezerClient::searchTracksBatch()` → lotes a `GeminiClient::normalizeTracksBatch()` → re-validación en Deezer (`searchTracksBatch`) → `last_fm_track_reviews`. `ResolveTrackReviewAction::approve()` fusiona `last_fm_track_playcounts` por `last_fm_chart_id` y migra tags dentro de `DB::transaction()`.
+- **Pipeline (`AuditCatalogAction` + `CatalogDeezerVerifier` + `ResolveTrackReviewAction`):** lee vista `last_fm_catalog_review_candidates` → pre-filtro gratuito `CatalogDeezerVerifier::filterVerified()` (`DeezerClient::searchTracksBatch()`) → lotes a `GeminiClient::normalizeTracksBatch()` → re-validación `CatalogDeezerVerifier::reverifyProposals()` → `last_fm_track_reviews`. `ResolveTrackReviewAction::approve()` fusiona `last_fm_track_playcounts` por `last_fm_chart_id` y migra tags dentro de `DB::transaction()`.
 
 ## 6. Reset de Datos y Rutas Actuales
 
