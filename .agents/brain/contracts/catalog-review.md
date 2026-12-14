@@ -3,7 +3,8 @@
 - **Alcance por fases:**
   - **Fase 1 (completada):** Configuración `config/services.php` (`services.gemini.*`), `GeminiClient` (con rotación/failover de API keys), migración de tabla `last_fm_track_reviews` + Vista SQL `last_fm_catalog_review_candidates`, `AuditCatalogAction`, comando `php artisan lastfm:audit-catalog`, `ResolveTrackReviewAction` (merge transaccional) y actualización de `ResetLastFm`.
   - **Fase 1.1 (completada — Resiliencia Deezer & Optimización):** Rate-pacing (`600ms`), manejo por ítem y backoff (`2s → 5s`, máx. 2 reintentos) ante cuota Deezer (`error 4`) en `DeezerClient::searchTracksBatch()`, lote global sin chunk externo y búsqueda estructurada en `AuditCatalogAction`, más retiro de `dd()` temporal.
-  - **Fase 2 (pendiente):** Suite completa de tests Pest para todos los componentes de Fase 1 + Fase 1.1.
+  - **Fase 1.2 (completada — Velocidad + Barra de Progreso + Validación en Vivo):** Pacing ajustado a `250ms` en `DeezerClient::searchTracksBatch()`, agregado `?Closure $onProgress = null` y barra de progreso nativa (`ProgressBar`) en `AuditCatalog`. Validado en vivo con 2 corridas en frío tras `cache:clear` (`19.02s` / `18.62s`, `63` skipped y `234` para Gemini, `0` errores de cuota). `dd([$candidatesForGemini, $skippedByDeezer])` en `AuditCatalogAction.php:81` preservado temporalmente hasta aprobación del usuario / Fase 2.
+  - **Fase 2 (pendiente):** Suite completa de tests Pest para todos los componentes de Fase 1 + Fase 1.1 + Fase 1.2.
   - **Fase 3 (pendiente):** `CatalogReviewController`, rutas Wayfinder y página Inertia `resources/js/pages/catalog/reviews.tsx`.
 - **Identidad de dominio aplicada:** `ResolveTrackReviewAction` opera sobre `last_fm_track_playcounts` por `last_fm_chart_id` (índice único `lfm_playcounts_chart_track_unique`), sumando `playcount` y preservando el mejor `rank` no nulo sin cruzar ni alterar `user`, `period` ni `play_count_limit` de `last_fm_charts`.
 
@@ -118,18 +119,19 @@ Dentro de `DB::transaction()`:
 
 ---
 
-## 5. Fase 1.1 — Resiliencia Deezer & Optimización (`DeezerClient` + `AuditCatalogAction`) — Completada
+## 5. Fases 1.1 y 1.2 — Resiliencia Deezer, Velocidad & Progreso (`DeezerClient` + `AuditCatalogAction` + `AuditCatalog`) — Completadas
 
 ### Implementación aplicada
-1. **`App\Clients\DeezerClient::searchTracksBatch()`:**
+1. **`App\Clients\DeezerClient::searchTracksBatch(array $queries, int $concurrency = 5, ?Closure $onProgress = null): array`:**
    - Procesa cada respuesta del `Http::pool` en `try/catch (DeezerApiException)` independiente: cachea (`Cache::put`) y conserva todas las respuestas válidas del sub-pool aunque alguna hermana falle.
-   - Aplica *rate pacing* entre sub-pools consecutivos del mismo pase (`Sleep::for(600)->milliseconds()`).
+   - Aplica *rate pacing* entre sub-pools consecutivos del mismo pase (`Sleep::for(250)->milliseconds()`).
    - Ante `DeezerApiException::isQuotaExceeded()` (`code === 4` o `HTTP 429`), espera backoff (`[2, 5]` segundos) y reintenta **solo las keys fallidas** hasta `2` veces sin cachear el error; errores no-cuota se lanzan tras terminar de cachear hermanos del sub-pool.
-2. **`App\Actions\LastFm\AuditCatalogAction`:**
-   - Retirados el `dd()` temporal y `DEEZER_BATCH_SIZE`, conservando `limit = 300` en `execute()`.
-   - `filterVerifiedByDeezer()` y `reverifyProposalsWithDeezer()` envían el lote completo `$queries` en una sola llamada a `searchTracksBatch()`.
-   - `reverifyProposalsWithDeezer()` usa `'artist'` + `'track'` estructurados (`limit => 3`) en lugar de `'q'` plano.
-   - **Diferido fuera de Fase 1.1:** `findExactMatch()` mantiene la comparación estricta por `artistName` + `trackName` (sin validar `albumName`) y el caché conserva `services.deezer.cache_ttl` (`86400`).
+   - Emite avance mediante `$onProgress(count($results), $totalQueries)` tras leer caché inicial y al cerrar cada sub-pool.
+2. **`App\Actions\LastFm\AuditCatalogAction` & `App\Console\Commands\AuditCatalog`:**
+   - Retirado `DEEZER_BATCH_SIZE`, conservando `limit = 300` en `execute(..., ?Closure $onProgress = null)`. `AuditCatalogAction.php:81` conserva temporalmente `dd([$candidatesForGemini, $skippedByDeezer]);` hasta iniciar Fase 2.
+   - `filterVerifiedByDeezer()` y `reverifyProposalsWithDeezer()` envían el lote completo `$queries` en una sola llamada a `searchTracksBatch()`, usando `'artist'` + `'track'` estructurados (`limit => 3`) en `reverifyProposalsWithDeezer()`.
+   - `AuditCatalog` muestra una barra de progreso nativa Symfony (`ProgressBar`) por etapa (`deezer_prefilter`, `gemini`, `deezer_reverify`).
+   - **Diferido fuera de Fases 1.1–1.2:** `findExactMatch()` mantiene la comparación estricta por `artistName` + `trackName` (sin validar `albumName`), el caché conserva `services.deezer.cache_ttl` (`86400`), y en Fase 2 añadir cierre defensivo de `ProgressBar` en `AuditCatalog` si una etapa cae en `catch`.
 
 ---
 

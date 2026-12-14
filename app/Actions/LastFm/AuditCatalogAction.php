@@ -26,8 +26,6 @@ use function str_contains;
 
 final class AuditCatalogAction
 {
-    private const int DEEZER_BATCH_SIZE = 25;
-
     /**
      * @var array<int, string>
      */
@@ -49,12 +47,14 @@ final class AuditCatalogAction
 
     /**
      * @param  ?Closure(array<string, mixed>): void  $onProposal
+     * @param  ?Closure(string, int, int): void  $onProgress
      */
     public function execute(
-        int $limit = 200,
+        int $limit = 300,
         int $batchSize = 30,
         bool $dryRun = false,
         ?Closure $onProposal = null,
+        ?Closure $onProgress = null,
     ): CatalogAuditSummaryData {
         $candidates = DB::table('last_fm_catalog_review_candidates')
             ->limit(max(1, $limit))
@@ -77,14 +77,14 @@ final class AuditCatalogAction
         }
 
         // Paso 1: Filtro gratis con Deezer
-        [$candidatesForGemini, $skippedByDeezer] = $this->filterVerifiedByDeezer($candidates);
+        [$candidatesForGemini, $skippedByDeezer] = $this->filterVerifiedByDeezer($candidates, $onProgress);
 
         // Paso 2: Normalización en lotes con Gemini
         $sentToGemini = $candidatesForGemini->count();
-        [$proposals, $keptByGemini] = $this->evaluateWithGemini($candidatesForGemini, max(1, $batchSize));
+        [$proposals, $keptByGemini] = $this->evaluateWithGemini($candidatesForGemini, max(1, $batchSize), $onProgress);
 
         // Paso 3: Re-validación con Deezer para sugerencias fix/uncertain
-        [$finalProposals, $deezerVerifiedCount] = $this->reverifyProposalsWithDeezer($proposals);
+        [$finalProposals, $deezerVerifiedCount] = $this->reverifyProposalsWithDeezer($proposals, $onProgress);
 
         // Paso 4: Persistencia y notificación
         $reviewsCreated = 0;
@@ -138,12 +138,20 @@ final class AuditCatalogAction
 
     /**
      * @param  Collection<int, CatalogReviewCandidateData>  $candidates
+     * @param  ?Closure(string, int, int): void  $onProgress
      * @return array{0: array<int, array{candidate: CatalogReviewCandidateData, suggestion: TrackNormalizationSuggestionData}>, 1: int}
      */
-    private function evaluateWithGemini(Collection $candidates, int $batchSize): array
+    private function evaluateWithGemini(Collection $candidates, int $batchSize, ?Closure $onProgress = null): array
     {
         if ($candidates->isEmpty()) {
             return [[], 0];
+        }
+
+        $total = $candidates->count();
+        $processed = 0;
+
+        if ($onProgress instanceof Closure) {
+            $onProgress('gemini', 0, $total);
         }
 
         $candidatesById = $candidates->keyBy('trackId');
@@ -171,6 +179,12 @@ final class AuditCatalogAction
                     'suggestion' => $suggestion,
                 ];
             }
+
+            $processed += count($chunk);
+
+            if ($onProgress instanceof Closure) {
+                $onProgress('gemini', $processed, $total);
+            }
         }
 
         return [$proposals, $keptByGemini];
@@ -178,9 +192,10 @@ final class AuditCatalogAction
 
     /**
      * @param  Collection<int, CatalogReviewCandidateData>  $candidates
+     * @param  ?Closure(string, int, int): void  $onProgress
      * @return array{0: Collection<int, CatalogReviewCandidateData>, 1: int}
      */
-    private function filterVerifiedByDeezer(Collection $candidates): array
+    private function filterVerifiedByDeezer(Collection $candidates, ?Closure $onProgress = null): array
     {
         $eligible = $candidates
             ->filter($this->canSkipWithDeezer(...))
@@ -190,47 +205,50 @@ final class AuditCatalogAction
             return [$candidates, 0];
         }
 
+        $queries = [];
+
+        foreach ($eligible as $candidate) {
+            $queries[(string) $candidate->trackId] = [
+                'artist' => $candidate->artistName,
+                'track' => $candidate->trackName,
+                'limit' => 3,
+            ];
+        }
+
+        try {
+            $results = $this->deezerClient->searchTracksBatch(
+                $queries,
+                onProgress: $onProgress instanceof Closure
+                    ? static fn (int $processed, int $total): mixed => $onProgress('deezer_prefilter', $processed, $total)
+                    : null,
+            );
+        } catch (DeezerApiException $deezerApiException) {
+            Log::warning('Deezer pre-filter batch failed during catalog audit; forwarding candidates to Gemini.', [
+                'error' => $deezerApiException->getMessage(),
+                'candidate_count' => $eligible->count(),
+            ]);
+
+            return [$candidates, 0];
+        }
+
         /** @var array<int, bool> $verifiedTrackIds */
         $verifiedTrackIds = [];
 
-        foreach (array_chunk($eligible->all(), self::DEEZER_BATCH_SIZE) as $chunk) {
-            $queries = [];
+        foreach ($eligible as $candidate) {
+            $paginated = $results[(string) $candidate->trackId] ?? null;
 
-            foreach ($chunk as $candidate) {
-                $queries[(string) $candidate->trackId] = [
-                    'artist' => $candidate->artistName,
-                    'track' => $candidate->trackName,
-                    'limit' => 3,
-                ];
-            }
-
-            try {
-                $results = $this->deezerClient->searchTracksBatch($queries);
-            } catch (DeezerApiException $exception) {
-                Log::warning('Deezer pre-filter batch failed during catalog audit; forwarding chunk to Gemini.', [
-                    'error' => $exception->getMessage(),
-                    'chunk_count' => count($chunk),
-                ]);
-
+            if ($paginated === null) {
                 continue;
             }
 
-            foreach ($chunk as $candidate) {
-                $paginated = $results[(string) $candidate->trackId] ?? null;
+            $matched = $this->findExactMatch(
+                $paginated->items,
+                $candidate->artistName,
+                $candidate->trackName,
+            );
 
-                if ($paginated === null) {
-                    continue;
-                }
-
-                $matched = $this->findExactMatch(
-                    $paginated->items,
-                    $candidate->artistName,
-                    $candidate->trackName,
-                );
-
-                if ($matched instanceof DeezerTrackData) {
-                    $verifiedTrackIds[$candidate->trackId] = true;
-                }
+            if ($matched instanceof DeezerTrackData) {
+                $verifiedTrackIds[$candidate->trackId] = true;
             }
         }
 
@@ -298,49 +316,47 @@ final class AuditCatalogAction
 
     /**
      * @param  array<int, array{candidate: CatalogReviewCandidateData, suggestion: TrackNormalizationSuggestionData}>  $proposals
+     * @param  ?Closure(string, int, int): void  $onProgress
      * @return array{0: array<int, array<string, mixed>>, 1: int}
      */
-    private function reverifyProposalsWithDeezer(array $proposals): array
+    private function reverifyProposalsWithDeezer(array $proposals, ?Closure $onProgress = null): array
     {
         if ($proposals === []) {
             return [[], 0];
         }
 
+        $queries = [];
+        $targets = [];
+
+        foreach ($proposals as $entry) {
+            $candidate = $entry['candidate'];
+            $suggestion = $entry['suggestion'];
+
+            $targetArtist = $suggestion->suggestedArtist ?? $candidate->artistName;
+            $targetTrack = $suggestion->suggestedTrack ?? $candidate->trackName;
+
+            $targets[$candidate->trackId] = [
+                'artist' => $targetArtist,
+                'track' => $targetTrack,
+            ];
+
+            $queries[(string) $candidate->trackId] = [
+                'artist' => $targetArtist,
+                'track' => $targetTrack,
+                'limit' => 3,
+            ];
+        }
+
         /** @var array<int, ?DeezerTrackData> $matchesByTrackId */
         $matchesByTrackId = [];
 
-        foreach (array_chunk($proposals, self::DEEZER_BATCH_SIZE) as $chunk) {
-            $queries = [];
-            $targets = [];
-
-            foreach ($chunk as $entry) {
-                $candidate = $entry['candidate'];
-                $suggestion = $entry['suggestion'];
-
-                $targetArtist = $suggestion->suggestedArtist ?? $candidate->artistName;
-                $targetTrack = $suggestion->suggestedTrack ?? $candidate->trackName;
-
-                $targets[$candidate->trackId] = [
-                    'artist' => $targetArtist,
-                    'track' => $targetTrack,
-                ];
-
-                $queries[(string) $candidate->trackId] = [
-                    'q' => mb_trim($targetArtist.' '.$targetTrack),
-                    'limit' => 3,
-                ];
-            }
-
-            try {
-                $results = $this->deezerClient->searchTracksBatch($queries);
-            } catch (DeezerApiException $exception) {
-                Log::warning('Deezer re-verification batch failed during catalog audit; saving proposals unverified.', [
-                    'error' => $exception->getMessage(),
-                    'chunk_count' => count($chunk),
-                ]);
-
-                continue;
-            }
+        try {
+            $results = $this->deezerClient->searchTracksBatch(
+                $queries,
+                onProgress: $onProgress instanceof Closure
+                    ? static fn (int $processed, int $total): mixed => $onProgress('deezer_reverify', $processed, $total)
+                    : null,
+            );
 
             foreach ($targets as $trackId => $target) {
                 $paginated = $results[(string) $trackId] ?? null;
@@ -355,6 +371,11 @@ final class AuditCatalogAction
                     $target['track'],
                 );
             }
+        } catch (DeezerApiException $deezerApiException) {
+            Log::warning('Deezer re-verification batch failed during catalog audit; saving proposals unverified.', [
+                'error' => $deezerApiException->getMessage(),
+                'proposal_count' => count($proposals),
+            ]);
         }
 
         $finalProposals = [];

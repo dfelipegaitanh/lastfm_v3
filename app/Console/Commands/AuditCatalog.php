@@ -8,11 +8,13 @@ use App\Actions\LastFm\AuditCatalogAction;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Symfony\Component\Console\Helper\ProgressBar;
 
 use function is_numeric;
+use function min;
 use function sprintf;
 
-#[Signature('lastfm:audit-catalog {--limit=200} {--batch-size=30} {--dry-run}')]
+#[Signature('lastfm:audit-catalog {--limit=300} {--batch-size=30} {--dry-run}')]
 #[Description('Audit Last.fm catalog tracks for metadata normalization using Deezer and Gemini')]
 final class AuditCatalog extends Command
 {
@@ -42,6 +44,15 @@ final class AuditCatalog extends Command
 
         /** @var array<int, array<string, mixed>> $proposals */
         $proposals = [];
+        /** @var ?ProgressBar $progressBar */
+        $progressBar = null;
+        /** @var ?string $activeStage */
+        $activeStage = null;
+        $stageLabels = [
+            'deezer_prefilter' => 'Paso 1 · Pre-filtro Deezer',
+            'gemini' => 'Paso 2 · Normalización Gemini',
+            'deezer_reverify' => 'Paso 3 · Re-verificación Deezer',
+        ];
 
         $summary = $auditAction->execute(
             limit: $limit,
@@ -50,6 +61,33 @@ final class AuditCatalog extends Command
             onProposal: static function (array $proposal) use (&$proposals, $dryRun): void {
                 if ($dryRun) {
                     $proposals[] = $proposal;
+                }
+            },
+            onProgress: function (string $stage, int $processed, int $total) use (&$progressBar, &$activeStage, $stageLabels): void {
+                if ($total <= 0) {
+                    return;
+                }
+
+                if ($activeStage !== $stage) {
+                    if ($progressBar instanceof ProgressBar) {
+                        $progressBar->finish();
+                        $this->newLine();
+                    }
+
+                    $activeStage = $stage;
+                    $this->line($stageLabels[$stage] ?? $stage);
+                    $progressBar = $this->output->createProgressBar($total);
+                    $progressBar->setFormat(' %current%/%max% [%bar%] %percent:3s%% · %elapsed:6s% / ~%estimated:-6s%');
+                    $progressBar->start();
+                }
+
+                $progressBar?->setProgress(min($processed, $total));
+
+                if ($processed >= $total && $progressBar instanceof ProgressBar) {
+                    $progressBar->finish();
+                    $this->newLine();
+                    $progressBar = null;
+                    $activeStage = null;
                 }
             },
         );

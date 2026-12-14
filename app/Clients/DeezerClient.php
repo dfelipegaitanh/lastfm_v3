@@ -15,6 +15,7 @@ use App\Data\Deezer\DeezerPlaylistData;
 use App\Data\Deezer\DeezerTrackData;
 use App\Enums\Deezer\DeezerSearchOrder;
 use App\Exceptions\DeezerApiException;
+use Closure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Pool;
@@ -22,6 +23,7 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use InvalidArgumentException;
 use Throwable;
 
@@ -52,6 +54,15 @@ final class DeezerClient
     public const string CACHE_PREFIX = 'deezer:';
 
     public const int PLAYLIST_TRACK_BATCH_SIZE = 50;
+
+    private const int BATCH_PACING_INTERVAL_MS = 250;
+
+    /**
+     * @var array<int, int>
+     */
+    private const array BATCH_QUOTA_BACKOFF_SECONDS = [2, 5];
+
+    private const int BATCH_QUOTA_MAX_RETRIES = 2;
 
     private ?string $accessToken;
 
@@ -557,15 +568,17 @@ final class DeezerClient
 
     /**
      * @param  array<string, array{q?: string, artist?: string, track?: string, album?: string, strict?: bool, order?: DeezerSearchOrder|string, limit?: int, index?: int}>  $queries
+     * @param  ?Closure(int, int): void  $onProgress
      * @return array<string, DeezerPaginatedResultData<DeezerTrackData>>
      */
-    public function searchTracksBatch(array $queries, int $concurrency = 5): array
+    public function searchTracksBatch(array $queries, int $concurrency = 5, ?Closure $onProgress = null): array
     {
         if ($queries === []) {
             return [];
         }
 
         $endpoint = 'search/track';
+        $totalQueries = count($queries);
         /** @var array<string, array<string, mixed>> $results */
         $results = [];
         /** @var array<string, array{params: array<string, mixed>, keys: array<int, string>}> $missesByCacheKey */
@@ -596,59 +609,110 @@ final class DeezerClient
             $missesByCacheKey[$cacheKey]['keys'][] = $key;
         }
 
+        if ($onProgress instanceof Closure) {
+            $onProgress(count($results), $totalQueries);
+        }
+
         if ($missesByCacheKey !== []) {
             $chunkSize = max(1, $concurrency);
+            $pendingMisses = $missesByCacheKey;
+            $attempt = 0;
 
-            foreach (array_chunk($missesByCacheKey, $chunkSize, true) as $chunk) {
-                $responses = Http::pool(function (Pool $pool) use ($chunk, $endpoint): void {
+            while ($pendingMisses !== []) {
+                $chunks = array_values(array_chunk($pendingMisses, $chunkSize, true));
+                $totalChunks = count($chunks);
+                /** @var array<string, array{params: array<string, mixed>, keys: array<int, string>}> $quotaFailedMisses */
+                $quotaFailedMisses = [];
+                $lastQuotaException = null;
+
+                foreach ($chunks as $chunkIndex => $chunk) {
+                    $responses = Http::pool(function (Pool $pool) use ($chunk, $endpoint): void {
+                        foreach ($chunk as $cacheKey => $item) {
+                            $this->callLog[] = [
+                                'http_method' => 'GET',
+                                'endpoint' => $endpoint,
+                                'params' => $item['params'],
+                            ];
+
+                            $pool->as($cacheKey)
+                                ->baseUrl($this->baseUrl)
+                                ->connectTimeout(5)
+                                ->timeout(8)
+                                ->retry(2, 200, throw: false)
+                                ->get($endpoint, $item['params']);
+                        }
+                    });
+
+                    $nonQuotaException = null;
+
                     foreach ($chunk as $cacheKey => $item) {
-                        $this->callLog[] = [
-                            'http_method' => 'GET',
-                            'endpoint' => $endpoint,
-                            'params' => $item['params'],
-                        ];
+                        $response = $responses[$cacheKey] ?? null;
 
-                        $pool->as($cacheKey)
-                            ->baseUrl($this->baseUrl)
-                            ->connectTimeout(5)
-                            ->timeout(8)
-                            ->retry(2, 200, throw: false)
-                            ->get($endpoint, $item['params']);
+                        try {
+                            if ($response instanceof Throwable) {
+                                throw new DeezerApiException(
+                                    message: sprintf('Deezer request failed on %s: %s', $endpoint, $response->getMessage()),
+                                    endpoint: $endpoint,
+                                    httpMethod: 'GET',
+                                    params: $item['params'],
+                                    previous: $response,
+                                );
+                            }
+
+                            if (! $response instanceof Response) {
+                                throw new DeezerApiException(
+                                    message: sprintf('Deezer pool did not return a response for %s.', $endpoint),
+                                    endpoint: $endpoint,
+                                    httpMethod: 'GET',
+                                    params: $item['params'],
+                                );
+                            }
+
+                            $data = $this->parseJsonResponse($response, $endpoint, 'GET', $item['params']);
+
+                            if ($this->cacheTtl > 0) {
+                                Cache::put($cacheKey, $data, $this->cacheTtl);
+                            }
+
+                            foreach ($item['keys'] as $originalKey) {
+                                $results[$originalKey] = $data;
+                            }
+                        } catch (DeezerApiException $exception) {
+                            if ($exception->isQuotaExceeded()) {
+                                $quotaFailedMisses[$cacheKey] = $item;
+                                $lastQuotaException = $exception;
+
+                                continue;
+                            }
+
+                            $nonQuotaException ??= $exception;
+                        }
                     }
-                });
 
-                foreach ($chunk as $cacheKey => $item) {
-                    $response = $responses[$cacheKey] ?? null;
-
-                    if ($response instanceof Throwable) {
-                        throw new DeezerApiException(
-                            message: sprintf('Deezer request failed on %s: %s', $endpoint, $response->getMessage()),
-                            endpoint: $endpoint,
-                            httpMethod: 'GET',
-                            params: $item['params'],
-                            previous: $response,
-                        );
+                    if ($nonQuotaException instanceof DeezerApiException) {
+                        throw $nonQuotaException;
                     }
 
-                    if (! $response instanceof Response) {
-                        throw new DeezerApiException(
-                            message: sprintf('Deezer pool did not return a response for %s.', $endpoint),
-                            endpoint: $endpoint,
-                            httpMethod: 'GET',
-                            params: $item['params'],
-                        );
+                    if ($onProgress instanceof Closure) {
+                        $onProgress(count($results), $totalQueries);
                     }
 
-                    $data = $this->parseJsonResponse($response, $endpoint, 'GET', $item['params']);
-
-                    if ($this->cacheTtl > 0) {
-                        Cache::put($cacheKey, $data, $this->cacheTtl);
-                    }
-
-                    foreach ($item['keys'] as $originalKey) {
-                        $results[$originalKey] = $data;
+                    if ($chunkIndex < $totalChunks - 1) {
+                        Sleep::for(self::BATCH_PACING_INTERVAL_MS)->milliseconds();
                     }
                 }
+
+                if ($quotaFailedMisses === []) {
+                    break;
+                }
+
+                if ($attempt >= self::BATCH_QUOTA_MAX_RETRIES && $lastQuotaException instanceof DeezerApiException) {
+                    throw $lastQuotaException;
+                }
+
+                Sleep::for(self::BATCH_QUOTA_BACKOFF_SECONDS[$attempt] ?? 5)->seconds();
+                $pendingMisses = $quotaFailedMisses;
+                $attempt++;
             }
         }
 
@@ -699,21 +763,6 @@ final class DeezerClient
         $response = $this->sendMutation('POST', $endpoint, $params, $token);
 
         return $this->parseBooleanResponse($response, $endpoint, 'POST', $params);
-    }
-
-    private function normalizeConfigScalar(mixed $value): ?string
-    {
-        if (is_int($value)) {
-            return (string) $value;
-        }
-
-        if (! is_string($value)) {
-            return null;
-        }
-
-        $trimmed = mb_trim($value);
-
-        return $trimmed !== '' ? $trimmed : null;
     }
 
     /**
@@ -787,7 +836,7 @@ final class DeezerClient
             'index' => $index,
         ];
 
-        if ($order instanceof \App\Enums\Deezer\DeezerSearchOrder) {
+        if ($order instanceof DeezerSearchOrder) {
             $params['order'] = $order->value;
         }
 
@@ -934,6 +983,21 @@ final class DeezerClient
         }
 
         return $client;
+    }
+
+    private function normalizeConfigScalar(mixed $value): ?string
+    {
+        if (is_int($value)) {
+            return (string) $value;
+        }
+
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $trimmed = mb_trim($value);
+
+        return $trimmed !== '' ? $trimmed : null;
     }
 
     /**

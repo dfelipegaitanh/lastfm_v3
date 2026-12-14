@@ -18,6 +18,7 @@ use Illuminate\Support\Sleep;
 use Tests\Support\DeezerTestHelper;
 
 beforeEach(function (): void {
+    Sleep::fake();
     Http::preventStrayRequests();
     DeezerTestHelper::resetStaticState();
     DeezerTestHelper::configure();

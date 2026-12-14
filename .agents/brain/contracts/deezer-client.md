@@ -234,11 +234,11 @@ Todos `final readonly class`, `declare(strict_types=1);`, con `public static fun
   - `public function search(string $query, ?DeezerSearchOrder $order = null, bool $strict = false, int $limit = 25, int $index = 0): DeezerPaginatedResultData` (`GET /search`, `cache: true`, `DeezerTrackData`)
   - `public function searchTracks(string $query, ?DeezerSearchOrder $order = null, bool $strict = false, int $limit = 25, int $index = 0): DeezerPaginatedResultData` (`GET /search/track`, `cache: true`, `DeezerTrackData`)
   - `public function searchTrackByMetadata(string $artist, string $track, ?string $album = null, bool $strict = false, int $limit = 10, int $index = 0): DeezerPaginatedResultData` (usa `buildSearchQuery()`, lanza `InvalidArgumentException` si queda vacío, delega a `searchTracks()`)
-  - `public function searchTracksBatch(array $queries, int $concurrency = 5): array`
-    - Entrada: `array<string, array{q?: string, artist?: string, track?: string, album?: string, strict?: bool, order?: DeezerSearchOrder|string, limit?: int, index?: int}>`
+  - `public function searchTracksBatch(array $queries, int $concurrency = 5, ?Closure $onProgress = null): array`
+    - Entrada: `array<string, array{q?: string, artist?: string, track?: string, album?: string, strict?: bool, order?: DeezerSearchOrder|string, limit?: int, index?: int}>` y callback opcional `@param ?Closure(int, int): void $onProgress`.
     - Resuelve query (`q` o `buildSearchQuery(artist, track, album)`), lanza `InvalidArgumentException` si alguna entrada produce query vacío.
-    - Deduplica misses por `cacheKey`, usa `Http::pool()` sobre `GET /search/track` en chunks de `max(1, $concurrency)`, respeta orden original de claves.
-    - **Nunca cachea errores.** Propaga `DeezerApiException` ante fallo de pool/HTTP/API.
+    - Deduplica misses por `cacheKey`, usa `Http::pool()` sobre `GET /search/track` en chunks de `max(1, $concurrency)` con pacing de `250ms` entre sub-pools, caché por ítem (conserva éxitos vecinos aunque una hermana falle) y backoff `[2, 5]` s máx. `2` reintentos solo para `isQuotaExceeded()`, respetando el orden original de claves.
+    - **Nunca cachea errores.** Propaga `DeezerApiException` ante fallo de pool/HTTP/API (si se agotan reintentos por cuota o ante error no-cuota tras cachear hermanas).
     - Retorna `array<string, DeezerPaginatedResultData<DeezerTrackData>>`.
   - `public function searchAlbums(string $query, ?DeezerSearchOrder $order = null, bool $strict = false, int $limit = 25, int $index = 0): DeezerPaginatedResultData` (`GET /search/album`, `cache: true`, `DeezerAlbumData`)
   - `public function searchArtists(string $query, ?DeezerSearchOrder $order = null, bool $strict = false, int $limit = 25, int $index = 0): DeezerPaginatedResultData` (`GET /search/artist`, `cache: true`, `DeezerArtistData`)
