@@ -1,0 +1,139 @@
+# Contrato: `catalog-review` (`lastfm:audit-catalog` + `/catalog/reviews`)
+
+- **Alcance por fases:**
+  - **Fase 1 (completada):** Configuración `config/services.php` (`services.gemini.*`), `GeminiClient` (con rotación/failover de API keys), migración de tabla `last_fm_track_reviews` + Vista SQL `last_fm_catalog_review_candidates`, `AuditCatalogAction`, comando `php artisan lastfm:audit-catalog`, `ResolveTrackReviewAction` (merge transaccional) y actualización de `ResetLastFm`.
+  - **Fase 1.1 (completada — Resiliencia Deezer & Optimización):** Rate-pacing (`600ms`), manejo por ítem y backoff (`2s → 5s`, máx. 2 reintentos) ante cuota Deezer (`error 4`) en `DeezerClient::searchTracksBatch()`, lote global sin chunk externo y búsqueda estructurada en `AuditCatalogAction`, más retiro de `dd()` temporal.
+  - **Fase 2 (pendiente):** Suite completa de tests Pest para todos los componentes de Fase 1 + Fase 1.1.
+  - **Fase 3 (pendiente):** `CatalogReviewController`, rutas Wayfinder y página Inertia `resources/js/pages/catalog/reviews.tsx`.
+- **Identidad de dominio aplicada:** `ResolveTrackReviewAction` opera sobre `last_fm_track_playcounts` por `last_fm_chart_id` (índice único `lfm_playcounts_chart_track_unique`), sumando `playcount` y preservando el mejor `rank` no nulo sin cruzar ni alterar `user`, `period` ni `play_count_limit` de `last_fm_charts`.
+
+---
+
+## 1. Configuración Gemini (`config/services.php` & `.env.example`)
+
+- `config/services.php` (`'gemini' => [...]`):
+  - `api_key`: `env('GEMINI_API_KEY')`
+  - `backup_api_keys`: array de strings no vacíos parseados de `env('GEMINI_BACKUP_API_KEYS', '')` (separados por coma)
+  - `url`: `env('GEMINI_API_URL', 'https://generativelanguage.googleapis.com/v1')`
+  - `model`: `env('GEMINI_MODEL', 'gemini-4-hydrogen')`
+  - `timeout`: `(int) env('GEMINI_TIMEOUT', 60)`
+
+---
+
+## 2. Esquema de BD y Vista SQL (`2026_12_13_000001_create_last_fm_catalog_review_objects.php`)
+
+### Tabla `last_fm_track_reviews` (`App\Models\LastFmTrackReview`)
+- `id`: PK
+- `last_fm_track_id`: `foreignIdFor(LastFmTrack::class, 'last_fm_track_id')->index()`
+- `status`: `varchar(16)` default `'pending'`, index, cast `CatalogReviewStatus`
+- `suggested_artist_name`: `varchar(255)` nullable
+- `suggested_album_name`: `varchar(255)` nullable
+- `suggested_track_name`: `varchar(255)` nullable
+- `reason`: `text`
+- `confidence`: `decimal(4, 3)` default `0` (cast `float`)
+- `deezer_track_id`: `unsignedBigInteger` nullable (cast `integer`)
+- `deezer_artist_name`: `varchar(255)` nullable
+- `deezer_album_name`: `varchar(255)` nullable
+- `deezer_track_title`: `varchar(255)` nullable
+- `deezer_verified`: `boolean` default `false`, index (cast `boolean`)
+- `timestamps()`
+
+### Vista SQL `last_fm_catalog_review_candidates`
+```sql
+CREATE VIEW last_fm_catalog_review_candidates AS
+SELECT
+    t.id AS track_id,
+    a.id AS artist_id,
+    a.name AS artist_name,
+    al.id AS album_id,
+    al.name AS album_name,
+    t.name AS track_name,
+    t.needs_review
+FROM last_fm_tracks t
+INNER JOIN last_fm_artists a ON a.id = t.last_fm_artist_id
+LEFT JOIN last_fm_albums al ON al.id = t.last_fm_album_id
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM last_fm_track_reviews r
+    WHERE r.last_fm_track_id = t.id
+      AND r.status IN ('pending', 'dismissed')
+)
+AND (
+    t.needs_review = 1
+    OR t.name LIKE '%(%' OR t.name LIKE '%)%'
+    OR t.name LIKE '%[%' OR t.name LIKE '%]%'
+    OR al.name LIKE '%(%' OR al.name LIKE '%)%'
+    OR al.name LIKE '%[%' OR al.name LIKE '%]%'
+)
+```
+
+---
+
+## 3. Enums y DTOs PHP (Fase 1)
+
+### `App\Enums\LastFm\CatalogReviewStatus` (string)
+- `Pending = 'pending'`
+- `Approved = 'approved'`
+- `Dismissed = 'dismissed'`
+
+### `App\Data\Gemini\TrackNormalizationSuggestionData` (`final readonly`)
+- `trackId`: `int`
+- `action`: `string` (`'keep' | 'fix' | 'uncertain'`)
+- `suggestedArtist`: `?string`
+- `suggestedAlbum`: `?string`
+- `suggestedTrack`: `?string`
+- `reason`: `string`
+- `confidence`: `float`
+
+### `App\Data\LastFm\CatalogReviewCandidateData` (`final readonly`)
+- `trackId`: `int`
+- `artistId`: `int`
+- `artistName`: `string`
+- `albumId`: `?int`
+- `albumName`: `?string`
+- `trackName`: `string`
+- `needsReview`: `bool`
+
+### `App\Data\LastFm\CatalogAuditSummaryData` (`final readonly`)
+- `candidatesInspected`: `int`
+- `skippedByDeezer`: `int`
+- `sentToGemini`: `int`
+- `keptByGemini`: `int`
+- `reviewsCreated`: `int`
+- `deezerVerifiedCount`: `int`
+- `dryRun`: `bool`
+
+---
+
+## 4. Invariantes de Merge (`ResolveTrackReviewAction`)
+Dentro de `DB::transaction()`:
+1. Resuelve `LastFmArtist` destino (`firstOrCreate(['name' => ...])`, respetando `lfm_artists_name_unique`).
+2. Resuelve `LastFmAlbum` destino (`firstOrCreate(['last_fm_artist_id' => ..., 'name' => ...])`, respetando `lfm_albums_artist_name_unique`).
+3. Si existe otro `LastFmTrack` con `(last_fm_artist_id, last_fm_album_id, name)` (`lfm_tracks_artist_album_name_unique`):
+   - Fusiona `last_fm_track_playcounts` por `last_fm_chart_id` (sumando `playcount`, conservando el menor `rank` no nulo, eliminando la fila origen o reasignando `last_fm_track_id`).
+   - Migra `last_fm_tag_last_fm_track` con `insertOrIgnore` y borra pivots viejos.
+   - Reasigna `$review->last_fm_track_id` al track destino con `status = approved` y elimina el track origen duplicado.
+4. Si no existe track destino, actualiza `last_fm_artist_id`, `last_fm_album_id`, `name` y `needs_review = false` en el track actual y marca `$review` como `approved`.
+5. Elimina el álbum anterior si quedó con `0` tracks.
+
+---
+
+## 5. Fase 1.1 — Resiliencia Deezer & Optimización (`DeezerClient` + `AuditCatalogAction`) — Completada
+
+### Implementación aplicada
+1. **`App\Clients\DeezerClient::searchTracksBatch()`:**
+   - Procesa cada respuesta del `Http::pool` en `try/catch (DeezerApiException)` independiente: cachea (`Cache::put`) y conserva todas las respuestas válidas del sub-pool aunque alguna hermana falle.
+   - Aplica *rate pacing* entre sub-pools consecutivos del mismo pase (`Sleep::for(600)->milliseconds()`).
+   - Ante `DeezerApiException::isQuotaExceeded()` (`code === 4` o `HTTP 429`), espera backoff (`[2, 5]` segundos) y reintenta **solo las keys fallidas** hasta `2` veces sin cachear el error; errores no-cuota se lanzan tras terminar de cachear hermanos del sub-pool.
+2. **`App\Actions\LastFm\AuditCatalogAction`:**
+   - Retirados el `dd()` temporal y `DEEZER_BATCH_SIZE`, conservando `limit = 300` en `execute()`.
+   - `filterVerifiedByDeezer()` y `reverifyProposalsWithDeezer()` envían el lote completo `$queries` en una sola llamada a `searchTracksBatch()`.
+   - `reverifyProposalsWithDeezer()` usa `'artist'` + `'track'` estructurados (`limit => 3`) en lugar de `'q'` plano.
+   - **Diferido fuera de Fase 1.1:** `findExactMatch()` mantiene la comparación estricta por `artistName` + `trackName` (sin validar `albumName`) y el caché conserva `services.deezer.cache_ttl` (`86400`).
+
+---
+
+## 6. Contrato Inertia / Wayfinder (Reservado para Fase 3)
+- **Página:** `Inertia::render('catalog/reviews')` ↔ `resources/js/pages/catalog/reviews.tsx`
+- **Rutas:** `catalog.reviews.index`, `catalog.reviews.approve`, `catalog.reviews.dismiss`, `catalog.reviews.approve-verified`
+- **DTOs pendientes en Fase 3:** `CatalogReviewItemData` ↔ `CatalogReviewItem`, `CatalogReviewSummaryData` ↔ `CatalogReviewSummary`.

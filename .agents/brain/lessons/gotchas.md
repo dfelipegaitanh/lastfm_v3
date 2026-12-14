@@ -14,6 +14,7 @@
 8. **`pint --dirty --test` no cubre archivos untracked:** al auditar archivos PHP recién creados sin `git add`, pasar explícitamente las rutas nuevas a `vendor/bin/pint --test`.
 9. **`Collection::filter(is_array(...))` lanza `ArgumentCountError`:** Laravel `Collection::filter()` (`Arr::where()`) pasa `($value, $key)` mediante `ARRAY_FILTER_USE_BOTH`, por lo que usar *first-class callables* de funciones internas PHP de 1 parámetro (`is_array(...)`, `is_string(...)`) falla en runtime; usar closures explícitos (`static fn (mixed $item): bool => is_array($item)`).
 10. **Modelos Gemini en Free Tier:** `gemini-4-neon` tiene límite `0` de tokens por minuto en Free Tier (`HTTP 429`); usar `gemini-4-hydrogen` como default en `config/services.php` (`services.gemini.model`) y `.env.example`.
+11. **Cuota pública Deezer (`error 4` en HTTP 200):** Deezer limita a ~50 req / 5 s devolviendo `{"error":{"code":4,"message":"Quota limit exceeded"}}` con status HTTP 200, por lo que `Http::retry()` no reintenta. Mitigado en `DeezerClient::searchTracksBatch()` (pacing `600ms`, caché por ítem y backoff `[2, 5]s` solo para cuota); en tests usar `Sleep::fake()`.
 
 ## Trampas activas de Frontend y Tooling
 
@@ -29,5 +30,5 @@
 ## Deuda técnica conocida (NO corregir sin pedido explícito)
 
 - **Fixture sin uso actual:** `tests/Fixtures/LastFm/album_getinfo.json` quedó sin consumidor tras retirar `getAlbumInfo()` de `LastFmClient` (inofensivo si se agrega soporte o podable si no).
-- **Backend (Pint / Composer):** `vendor/bin/pint --test` global falla en 2 archivos base preexistentes (`bootstrap/app.php`, `app/Http/Middleware/HandleInertiaRequests.php`); `nunomaduro/pao` está abandonado (reemplazo: `laravel/pao`).
+- **Backend (Pint / Composer / Debug):** `vendor/bin/pint --test` global falla en 2 archivos base preexistentes (`bootstrap/app.php`, `app/Http/Middleware/HandleInertiaRequests.php`); `nunomaduro/pao` está abandonado (reemplazo: `laravel/pao`); `app/Console/Commands/SyncMonthlyCharts.php:39` conserva un `dump([` preexistente del stub.
 - **Frontend / Browser:** `resources/js/pages/welcome.tsx` es el directorio estático actual (TS/ESLint/Browser en verde). Queda solo el detalle menor de doble sufijo en `document.title` (`<Head title="Artistas Destacados - LastFM v3" />` + `app.tsx:10`).
