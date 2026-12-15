@@ -8,7 +8,7 @@
 | :--- | :--- | :--- |
 | **Planificar o definir contratos (Orquestador)** | `domain-truth.md`, `frontend-truth.md` *(si hay UI)*, `specs/active.md`, `lessons/gotchas.md` | `routes/web.php`, `app/Console/Commands/SyncWeeklyCharts.php` |
 | **Tocar sync, Actions, Models o Clients (Backend)** | `domain-truth.md`, `decisions/0001-sync-pipeline-and-cache.md`, `lessons/gotchas.md` | Skill `lastfm-domain-backend`, `lastfm_api_reference.md` |
-| **Escribir o correr tests Pest (Backend / QA)** | `lessons/gotchas.md`, `domain-truth.md` (sección 6) | Skill `pest-testing-lastfm`, `phpunit.xml` |
+| **Escribir o correr tests Pest (`qa-developer` / `qa-engineer`)** | `lessons/gotchas.md`, `domain-truth.md` (sección 6) | Skill `pest-testing-lastfm`, `phpunit.xml` |
 | **Crear/editar Controllers, DTOs o rutas (Backend)** | `decisions/0002-contract-first-architecture.md`, `contracts/<modulo>.md` | Skill `lastfm-domain-backend` |
 | **Construir páginas, componentes o estilos (Frontend)** | `frontend-truth.md`, `contracts/<modulo>.md`, `decisions/0002-contract-first-architecture.md`, `decisions/0003-frontend-design-system-and-tooling.md`, `lessons/gotchas.md` | Skill `inertia-react-ui`, `resources/css/app.css` |
 | **Auditar entrega en solo lectura (QA)** | `contracts/<modulo>.md`, `lessons/gotchas.md`, `PROTOCOL.md` (+ `frontend-truth.md` si hubo UI) | `php artisan test`, `tsc --noEmit`, `eslint`, `pint --test` |

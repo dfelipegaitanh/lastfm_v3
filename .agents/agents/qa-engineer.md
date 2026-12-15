@@ -35,5 +35,5 @@ Ejecuta solo los checks aplicables a los archivos modificados (siempre incluye 1
 ## Formato obligatorio de reporte
 1. **Veredicto:** `PASS` o `FAIL`.
 2. **Tabla de checks:** comando/auditoría → `PASS` / `FAIL` / `N/A` + evidencia literal corta.
-3. **Fallos accionables (si `FAIL`):** archivo, línea, agente responsable (`backend-developer` o `frontend-developer`) y error literal.
+3. **Fallos accionables (si `FAIL`):** archivo, línea, agente responsable (`backend-developer`, `frontend-developer` o `qa-developer`) y error literal.
 4. **Candidatos para el Brain:** gotchas nuevos, deuda técnica o drift detectado para que el Orquestador lo consolide en `.agents/brain/`.
