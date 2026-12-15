@@ -6,7 +6,8 @@
   - **Fase 1.2 (completada — Velocidad + Barra de Progreso + Validación en Vivo):** Pacing ajustado a `250ms` en `DeezerClient::searchTracksBatch()`, agregado `?Closure $onProgress = null` y barra de progreso nativa (`ProgressBar`) en `AuditCatalog`. Validado en vivo con 2 corridas en frío tras `cache:clear` (`19.02s` / `18.62s`, `63` skipped y `234` para Gemini, `0` errores de cuota).
   - **Fase 1.3 (completada — Refactor `CatalogDeezerVerifier`):** Extraída la lógica de elegibilidad, matching y re-verificación Deezer de `AuditCatalogAction` hacia `app/Services/LastFm/CatalogDeezerVerifier.php`, dejando `AuditCatalogAction` como orquestador puro.
   - **Fase 1.4 (completada — Barra de estado Gemini + Cierre defensivo):** Retirado `dd($suggestions);`, agregado mensaje de lote (`Lote X/Y`) en `AuditCatalogAction::evaluateWithGemini()` vía `?Closure(string, int, int, ?string=): void $onProgress`, formato `%message%` y cierre defensivo de `ProgressBar` en `AuditCatalog.php`.
-  - **Fase 2 (pendiente):** Suite completa de tests Pest para todos los componentes de Fase 1 + Fase 1.1 + Fase 1.2 + Fase 1.3 + Fase 1.4.
+  - **Fase 1.5 (completada — Resiliencia HTTP 503 / Transitorios Gemini):** `GeminiApiException::isTransientServerError()`, backoff `[2, 5, 10]` s (máx. 3) ante `500/502/503/504/ConnectionException` en `GeminiClient::normalizeTracksBatch(..., ?Closure $onRetry = null)`, aviso de retry en barra y tolerancia por lote (`try/catch` + `Log::warning`) en `AuditCatalogAction` para conservar lotes ya procesados.
+  - **Fase 2 (pendiente):** Suite completa de tests Pest para todos los componentes de Fase 1 + 1.1 + 1.2 + 1.3 + 1.4 + 1.5.
   - **Fase 3 (pendiente):** `CatalogReviewController`, rutas Wayfinder y página Inertia `resources/js/pages/catalog/reviews.tsx`.
 - **Identidad de dominio aplicada:** `ResolveTrackReviewAction` opera sobre `last_fm_track_playcounts` por `last_fm_chart_id` (índice único `lfm_playcounts_chart_track_unique`), sumando `playcount` y preservando el mejor `rank` no nulo sin cruzar ni alterar `user`, `period` ni `play_count_limit` de `last_fm_charts`.
 
@@ -121,7 +122,7 @@ Dentro de `DB::transaction()`:
 
 ---
 
-## 5. Fases 1.1, 1.2, 1.3 y 1.4 — Resiliencia Deezer, Velocidad, Progreso & `CatalogDeezerVerifier` — Completadas
+## 5. Fases 1.1, 1.2, 1.3, 1.4 y 1.5 — Resiliencia Deezer/Gemini, Velocidad, Progreso & `CatalogDeezerVerifier` — Completadas
 
 ### Implementación aplicada
 1. **`App\Clients\DeezerClient::searchTracksBatch(array $queries, int $concurrency = 5, ?Closure $onProgress = null): array`:**
@@ -131,10 +132,13 @@ Dentro de `DB::transaction()`:
    - Emite avance mediante `$onProgress(count($results), $totalQueries)` tras leer caché inicial y al cerrar cada sub-pool.
 2. **`App\Services\LastFm\CatalogDeezerVerifier` (`final readonly`):**
    - Concentra `EDITION_TAGS`, `canSkip()`, `hasValidAlbum()`, `isMissingOrUnknownAlbum()`, `findExactMatch()`, `filterVerified()` (etiqueta `'deezer_prefilter'`) y `reverifyProposals()` (etiqueta `'deezer_reverify'`, búsqueda estructurada `'artist'` + `'track'` con `'limit' => 3`), enviando el lote completo `$queries` en una sola llamada a `DeezerClient::searchTracksBatch()`.
-3. **`App\Actions\LastFm\AuditCatalogAction` & `App\Console\Commands\AuditCatalog`:**
-   - `AuditCatalogAction` inyecta `CatalogDeezerVerifier` + `GeminiClient` (sin depender de `DeezerClient`), conserva `limit = 300` en `execute(..., ?Closure $onProgress = null)` (contrato `@param ?Closure(string, int, int, ?string=): void $onProgress`) y delega Paso 1 y Paso 3 en `$this->deezerVerifier`. En `evaluateWithGemini()`, emite `'Lote X/Y'` antes y después de cada llamada a `GeminiClient::normalizeTracksBatch()`.
+3. **`App\Exceptions\GeminiApiException` & `App\Clients\GeminiClient::normalizeTracksBatch(array $candidates, ?Closure $onRetry = null): Collection`:**
+   - `GeminiApiException::isTransientServerError()` detecta HTTP `500/502/503/504`, códigos `UNAVAILABLE`/`INTERNAL`/`DEADLINE_EXCEEDED` y mensajes `'high demand'`/`'try again later'`/`'temporarily unavailable'`.
+   - `normalizeTracksBatch()` usa contadores independientes (`$keyAttempts` y `$transientAttempts`): reintenta hasta `3` veces con `Sleep::for([2, 5, 10])` ante `ConnectionException` o `isTransientServerError()`, y rota key ante `isRetryableWithAnotherKey()` notificando vía `$onRetry`.
+4. **`App\Actions\LastFm\AuditCatalogAction` & `App\Console\Commands\AuditCatalog`:**
+   - `AuditCatalogAction` inyecta `CatalogDeezerVerifier` + `GeminiClient` (sin depender de `DeezerClient`), conserva `limit = 300` en `execute(..., ?Closure $onProgress = null)` (`@param ?Closure(string, int, int, ?string=): void $onProgress`) y delega Paso 1 y Paso 3 en `$this->deezerVerifier`. En `evaluateWithGemini()`, emite `'Lote X/Y'` (y eventos `onRetry`), envuelve `normalizeTracksBatch()` en `try/catch (GeminiApiException)` con `Log::warning` y continúa conservando los lotes exitosos (`Lote X/Y · omitido`).
    - `AuditCatalog` muestra barra de progreso nativa Symfony (`ProgressBar`) por etapa (`deezer_prefilter`, `gemini`, `deezer_reverify`) con `%message%` (`' · Lote X/Y'`) y cierre defensivo de `$progressBar` tras `$auditAction->execute(...)`.
-   - **Diferido para Fase 2 / backlog:** `findExactMatch()` mantiene comparación estricta por `artistName` + `trackName` (sin validar `albumName`), el caché conserva `services.deezer.cache_ttl` (`86400`), y alinear el PHPDoc de `$onProgress` en `CatalogDeezerVerifier` (`?string=`) para PHPStan/Larastan.
+   - **Diferido para Fase 2 / backlog:** `findExactMatch()` mantiene comparación estricta por `artistName` + `trackName` (sin validar `albumName`), el caché conserva `services.deezer.cache_ttl` (`86400`), alinear PHPDoc `?string=` en `CatalogDeezerVerifier` y `: void` en closure `onRetry` de `AuditCatalogAction` para PHPStan/Larastan, y en `GeminiClient:213` mostrar `apiErrorCode` cuando status sea `200`.
 
 ---
 

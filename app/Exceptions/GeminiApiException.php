@@ -8,6 +8,8 @@ use RuntimeException;
 use Throwable;
 
 use function in_array;
+use function mb_strtolower;
+use function mb_strtoupper;
 use function str_contains;
 
 final class GeminiApiException extends RuntimeException
@@ -49,5 +51,17 @@ final class GeminiApiException extends RuntimeException
     public function isRetryableWithAnotherKey(): bool
     {
         return $this->isQuotaOrRateLimit() || $this->isAuthError();
+    }
+
+    public function isTransientServerError(): bool
+    {
+        $normalizedCode = mb_strtoupper((string) $this->apiErrorCode);
+        $normalizedMessage = mb_strtolower($this->getMessage());
+
+        return in_array($this->statusCode, [500, 502, 503, 504], true)
+            || in_array($normalizedCode, ['UNAVAILABLE', 'INTERNAL', 'DEADLINE_EXCEEDED'], true)
+            || str_contains($normalizedMessage, 'high demand')
+            || str_contains($normalizedMessage, 'try again later')
+            || str_contains($normalizedMessage, 'temporarily unavailable');
     }
 }

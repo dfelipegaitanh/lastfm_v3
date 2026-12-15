@@ -11,10 +11,12 @@ use const JSON_UNESCAPED_UNICODE;
 use App\Data\Gemini\TrackNormalizationSuggestionData;
 use App\Data\LastFm\CatalogReviewCandidateData;
 use App\Exceptions\GeminiApiException;
+use Closure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use JsonException;
 
 use function array_filter;
@@ -36,6 +38,10 @@ use function str_replace;
 final class GeminiClient
 {
     private const string INTERACTIONS_ENDPOINT = 'interactions';
+
+    private const array TRANSIENT_BACKOFF_SECONDS = [2, 5, 10];
+
+    private const int TRANSIENT_MAX_RETRIES = 3;
 
     /** @var array<int, string> */
     private array $apiKeys;
@@ -116,9 +122,10 @@ final class GeminiClient
 
     /**
      * @param  array<int, CatalogReviewCandidateData>  $candidates
+     * @param  ?Closure(string): void  $onRetry
      * @return Collection<int, TrackNormalizationSuggestionData>
      */
-    public function normalizeTracksBatch(array $candidates): Collection
+    public function normalizeTracksBatch(array $candidates, ?Closure $onRetry = null): Collection
     {
         if ($candidates === []) {
             return collect();
@@ -132,11 +139,11 @@ final class GeminiClient
         }
 
         $payload = $this->buildInteractionsPayload($candidates);
-        // dd($payload);
         $totalKeys = count($this->apiKeys);
-        $lastException = null;
+        $keyAttempts = 0;
+        $transientAttempts = 0;
 
-        for ($attempt = 0; $attempt < $totalKeys; $attempt++) {
+        while (true) {
             $keyIndex = $this->currentKeyIndex;
             $apiKey = $this->apiKeys[$keyIndex];
 
@@ -158,7 +165,7 @@ final class GeminiClient
                     ->timeout($this->timeout)
                     ->post(self::INTERACTIONS_ENDPOINT, $payload);
             } catch (ConnectionException $connectionException) {
-                throw new GeminiApiException(
+                $connectionApiException = new GeminiApiException(
                     message: $this->redactApiKeys(sprintf(
                         'Gemini connection error on %s: %s',
                         self::INTERACTIONS_ENDPOINT,
@@ -167,15 +174,46 @@ final class GeminiClient
                     endpoint: self::INTERACTIONS_ENDPOINT,
                     previous: $connectionException,
                 );
+
+                if ($transientAttempts < self::TRANSIENT_MAX_RETRIES) {
+                    $delay = self::TRANSIENT_BACKOFF_SECONDS[$transientAttempts] ?? 10;
+                    $transientAttempts++;
+
+                    if ($onRetry instanceof Closure) {
+                        $onRetry(sprintf('conexión · reintento %d/%d en %ds', $transientAttempts, self::TRANSIENT_MAX_RETRIES, $delay));
+                    }
+
+                    Sleep::for($delay)->seconds();
+
+                    continue;
+                }
+
+                throw $connectionApiException;
             }
 
             try {
                 return $this->parseInteractionsResponse($response);
             } catch (GeminiApiException $exception) {
-                $lastException = $exception;
-
-                if ($exception->isRetryableWithAnotherKey() && $attempt < ($totalKeys - 1)) {
+                if ($exception->isRetryableWithAnotherKey() && $keyAttempts < ($totalKeys - 1)) {
+                    $keyAttempts++;
                     $this->currentKeyIndex = ($this->currentKeyIndex + 1) % $totalKeys;
+
+                    if ($onRetry instanceof Closure) {
+                        $onRetry(sprintf('rotando key #%d', $this->currentKeyIndex + 1));
+                    }
+
+                    continue;
+                }
+
+                if ($exception->isTransientServerError() && $transientAttempts < self::TRANSIENT_MAX_RETRIES) {
+                    $delay = self::TRANSIENT_BACKOFF_SECONDS[$transientAttempts] ?? 10;
+                    $transientAttempts++;
+
+                    if ($onRetry instanceof Closure) {
+                        $onRetry(sprintf('HTTP %d · reintento %d/%d en %ds', $exception->statusCode ?? 503, $transientAttempts, self::TRANSIENT_MAX_RETRIES, $delay));
+                    }
+
+                    Sleep::for($delay)->seconds();
 
                     continue;
                 }
@@ -183,11 +221,6 @@ final class GeminiClient
                 throw $exception;
             }
         }
-
-        throw $lastException ?? new GeminiApiException(
-            message: 'Gemini request failed after exhausting all configured API keys.',
-            endpoint: self::INTERACTIONS_ENDPOINT,
-        );
     }
 
     public function resetTelemetry(): void

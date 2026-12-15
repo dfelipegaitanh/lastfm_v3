@@ -9,11 +9,13 @@ use App\Data\Gemini\TrackNormalizationSuggestionData;
 use App\Data\LastFm\CatalogAuditSummaryData;
 use App\Data\LastFm\CatalogReviewCandidateData;
 use App\Enums\LastFm\CatalogReviewStatus;
+use App\Exceptions\GeminiApiException;
 use App\Models\LastFmTrackReview;
 use App\Services\LastFm\CatalogDeezerVerifier;
 use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 use function array_chunk;
 use function count;
@@ -136,8 +138,29 @@ final class AuditCatalogAction
                 $onProgress('gemini', $processed, $total, $batchMessage);
             }
 
-            $suggestions = $this->geminiClient->normalizeTracksBatch($chunk);
-            // dd($suggestions);
+            try {
+                $suggestions = $this->geminiClient->normalizeTracksBatch(
+                    $chunk,
+                    onRetry: $onProgress instanceof Closure
+                        ? static fn (string $retryMessage): mixed => $onProgress('gemini', $processed, $total, $batchMessage.' · '.$retryMessage)
+                        : null,
+                );
+            } catch (GeminiApiException $geminiApiException) {
+                Log::warning('Gemini batch failed during catalog audit; skipping failed chunk and keeping prior batches.', [
+                    'batch' => $batchIndex + 1,
+                    'total_batches' => $totalBatches,
+                    'chunk_count' => count($chunk),
+                    'error' => $geminiApiException->getMessage(),
+                ]);
+
+                $processed += count($chunk);
+
+                if ($onProgress instanceof Closure) {
+                    $onProgress('gemini', $processed, $total, $batchMessage.' · omitido');
+                }
+
+                continue;
+            }
 
             foreach ($suggestions as $suggestion) {
                 $candidate = $candidatesById->get($suggestion->trackId);
