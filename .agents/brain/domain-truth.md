@@ -89,7 +89,7 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
 
 ## 5c. Cliente HTTP Gemini y Auditoría de Catálogo (`App\Clients\GeminiClient`, `lastfm:audit-catalog`)
 
-- **Contrato:** `.agents/brain/contracts/catalog-review.md` (Fases 1, 1.1, 1.2, 1.3, 1.4 y 1.5 completadas; Fase 2 Tests y Fase 3 UI pendientes).
+- **Contrato:** `.agents/brain/contracts/catalog-review.md` (Fases 1–1.5 y Fase 2A completadas; Fase 2B Tests Gemini y Fase 3 UI pendientes).
 - **Singleton y Soporte:** `GeminiServiceProvider` (registrado en `bootstrap/providers.php`), `App\Exceptions\GeminiApiException` (`isQuotaOrRateLimit()`, `isAuthError()`, `isRetryableWithAnotherKey()`, `isTransientServerError()`), `App\Data\Gemini\TrackNormalizationSuggestionData`, `App\Enums\LastFm\CatalogReviewStatus`.
 - **Transporte y Failover:** `POST {baseUrl}/interactions` con `x-goog-api-key`, `store: false`, `response_format` JSON Schema estricto, rotación automática en memoria (`$currentKeyIndex`) ante `429`/`401`/`403` o `RESOURCE_EXHAUSTED`/`API_KEY_INVALID`/`quota` sin exponer keys, y backoff `[2, 5, 10]` s (máx. `3` reintentos via `Sleep::for()`) ante `500/502/503/504/ConnectionException`.
 - **Pipeline (`AuditCatalogAction` + `CatalogDeezerVerifier` + `ResolveTrackReviewAction`):** lee vista `last_fm_catalog_review_candidates` → pre-filtro gratuito `CatalogDeezerVerifier::filterVerified()` (`DeezerClient::searchTracksBatch()`) → lotes resilientes a `GeminiClient::normalizeTracksBatch()` (`try/catch` + `Log::warning` por chunk para preservar lotes exitosos) → re-validación `CatalogDeezerVerifier::reverifyProposals()` → `last_fm_track_reviews`. `ResolveTrackReviewAction::approve()` fusiona `last_fm_track_playcounts` por `last_fm_chart_id` y migra tags dentro de `DB::transaction()`.
@@ -98,7 +98,7 @@ Comando: `php artisan lastfm:sync-weekly {user?} {--limit=}` (`app/Console/Comma
 
 - **Reset (`database/seeders/ResetLastFm.php`):** llamado por `DatabaseSeeder`. Hace `TRUNCATE` de las 8 tablas `last_fm_*` (incluyendo `last_fm_track_reviews`) dentro de `Schema::withoutForeignKeyConstraints()`. No toca `users` ni la caché. Debe actualizarse si una migración agrega o elimina una tabla del dominio.
 - **Rutas (`routes/web.php`):** solo existe `GET /` (`name('home')`) devolviendo `Inertia::render('welcome')` (directorio estático actual funcional, sin props de backend).
-- **Tests:** `phpunit.xml` corre `Unit`, `Feature` y `Browser` (`tests/Browser`) con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Suite Pest activa: `99` tests (`806` assertions) — `HomePageTest`, `HomePageBrowserTest`, `LastFmChartModelTest`, suite Last.fm (`tests/{Unit,Feature}/LastFm/*`, `14` fixtures) y suite Deezer (`tests/{Unit,Feature}/Deezer/*`, `17` fixtures en `tests/Fixtures/Deezer/`). *(Nota: la suite `Browser` consume `public/build/`, ejecutar `npm run build` tras cambios en `resources/`).*
+- **Tests:** `phpunit.xml` corre `Unit`, `Feature` y `Browser` (`tests/Browser`) con SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`. Suite Pest activa: `134` tests (`1030` assertions) — `HomePageTest`, `HomePageBrowserTest`, `LastFmChartModelTest`, suite Last.fm + Catalog Review Fase 2A (`tests/{Unit,Feature}/LastFm/*`, `14` fixtures) y suite Deezer (`tests/{Unit,Feature}/Deezer/*`, `17` fixtures en `tests/Fixtures/Deezer/`). *(Nota: la suite `Browser` consume `public/build/`, ejecutar `npm run build` tras cambios en `resources/`).*
 
 ## 7. Comandos Prohibidos sin Aprobación Explícita del Usuario
 

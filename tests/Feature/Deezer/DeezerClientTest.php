@@ -227,13 +227,155 @@ it('propagates DeezerApiException from searchTracksBatch without caching errors'
             'fail' => ['q' => 'quota'],
         ]);
         $this->fail('Expected DeezerApiException was not thrown.');
-    } catch (DeezerApiException $exception) {
-        expect($exception->isQuotaExceeded())->toBeTrue()
-            ->and($exception->apiErrorCode)->toBe(4)
-            ->and($exception->endpoint)->toBe('search/track');
+    } catch (DeezerApiException $deezerApiException) {
+        expect($deezerApiException->isQuotaExceeded())->toBeTrue()
+            ->and($deezerApiException->apiErrorCode)->toBe(4)
+            ->and($deezerApiException->endpoint)->toBe('search/track');
     }
 
     expect(Cache::has($quotaCacheKey))->toBeFalse();
+});
+
+it('recovers partially within the same sub-pool on quota error and caches the successful sibling once', function (): void {
+    $retrySequence = Http::sequence()
+        ->push(DeezerTestHelper::fixture('error_quota'), 200)
+        ->push(DeezerTestHelper::fixture('search_tracks'), 200);
+
+    Http::fake([
+        'api.deezer.com/search/track*' => function (Request $request) use ($retrySequence) {
+            $params = DeezerTestHelper::queryParams($request);
+
+            return match ($params['q'] ?? '') {
+                'artist:"Daft Punk" track:"One More Time"' => $retrySequence($request),
+                'artist:"Radiohead" track:"Creep"' => Http::response(DeezerTestHelper::fixture('search_tracks'), 200),
+                default => Http::response([], 404),
+            };
+        },
+    ]);
+
+    $firstCacheKey = DeezerClient::cacheKey('search/track', [
+        'q' => 'artist:"Daft Punk" track:"One More Time"',
+        'limit' => 25,
+        'index' => 0,
+    ]);
+    $secondCacheKey = DeezerClient::cacheKey('search/track', [
+        'q' => 'artist:"Radiohead" track:"Creep"',
+        'limit' => 25,
+        'index' => 0,
+    ]);
+
+    $client = new DeezerClient;
+    $results = $client->searchTracksBatch([
+        'quota_first' => ['artist' => 'Daft Punk', 'track' => 'One More Time'],
+        'ok_second' => ['artist' => 'Radiohead', 'track' => 'Creep'],
+    ], concurrency: 2);
+
+    expect(array_keys($results))->toBe(['quota_first', 'ok_second'])
+        ->and($results['quota_first'])->toBeInstanceOf(DeezerPaginatedResultData::class)
+        ->and($results['ok_second'])->toBeInstanceOf(DeezerPaginatedResultData::class)
+        ->and(Cache::has($firstCacheKey))->toBeTrue()
+        ->and(Cache::has($secondCacheKey))->toBeTrue()
+        ->and($client->getCallCount())->toBe(3);
+
+    Http::assertSentCount(3);
+    Sleep::assertSleptTimes(1);
+
+    $recordedQueries = [];
+    foreach (Http::recorded() as [$request]) {
+        $params = DeezerTestHelper::queryParams($request);
+        $recordedQueries[] = $params['q'] ?? null;
+    }
+
+    expect($recordedQueries)->toBe([
+        'artist:"Daft Punk" track:"One More Time"',
+        'artist:"Radiohead" track:"Creep"',
+        'artist:"Daft Punk" track:"One More Time"',
+    ]);
+});
+
+it('caches successful siblings in the same sub-pool before throwing a non-quota DeezerApiException', function (): void {
+    Http::fake([
+        'api.deezer.com/search/track*' => function (Request $request) {
+            $params = DeezerTestHelper::queryParams($request);
+
+            return match ($params['q'] ?? '') {
+                'valid_before', 'valid_after' => Http::response(DeezerTestHelper::fixture('search_tracks'), 200),
+                'missing' => Http::response(DeezerTestHelper::fixture('error_not_found'), 200),
+                default => Http::response([], 404),
+            };
+        },
+    ]);
+
+    $validBeforeKey = DeezerClient::cacheKey('search/track', [
+        'q' => 'valid_before',
+        'limit' => 25,
+        'index' => 0,
+    ]);
+    $missingKey = DeezerClient::cacheKey('search/track', [
+        'q' => 'missing',
+        'limit' => 25,
+        'index' => 0,
+    ]);
+    $validAfterKey = DeezerClient::cacheKey('search/track', [
+        'q' => 'valid_after',
+        'limit' => 25,
+        'index' => 0,
+    ]);
+
+    $client = new DeezerClient;
+
+    try {
+        $client->searchTracksBatch([
+            'before' => ['q' => 'valid_before'],
+            'fail' => ['q' => 'missing'],
+            'after' => ['q' => 'valid_after'],
+        ], concurrency: 5);
+        $this->fail('Expected DeezerApiException was not thrown.');
+    } catch (DeezerApiException $deezerApiException) {
+        expect($deezerApiException->isNotFound())->toBeTrue()
+            ->and($deezerApiException->apiErrorCode)->toBe(800)
+            ->and($deezerApiException->endpoint)->toBe('search/track');
+    }
+
+    expect(Cache::has($validBeforeKey))->toBeTrue()
+        ->and(Cache::has($validAfterKey))->toBeTrue()
+        ->and(Cache::has($missingKey))->toBeFalse();
+});
+
+it('reports searchTracksBatch progress after initial cache hits and after each sub-pool until total', function (): void {
+    $cachedKey = DeezerClient::cacheKey('search/track', [
+        'q' => 'cached_track',
+        'limit' => 25,
+        'index' => 0,
+    ]);
+    Cache::put($cachedKey, DeezerTestHelper::fixture('search_tracks'), 86400);
+
+    Http::fake([
+        'api.deezer.com/search/track*' => Http::response(DeezerTestHelper::fixture('search_tracks'), 200),
+    ]);
+
+    $progressLog = [];
+    $client = new DeezerClient;
+
+    $results = $client->searchTracksBatch(
+        queries: [
+            'one' => ['q' => 'cached_track'],
+            'two' => ['q' => 'miss_one'],
+            'three' => ['q' => 'miss_two'],
+            'four' => ['q' => 'miss_three'],
+        ],
+        concurrency: 2,
+        onProgress: function (int $processed, int $total) use (&$progressLog): void {
+            $progressLog[] = [$processed, $total];
+        },
+    );
+
+    expect($results)->toHaveCount(4)
+        ->and($progressLog)->toBe([
+            [1, 4],
+            [3, 4],
+            [4, 4],
+        ]);
 });
 
 it('never reads or writes cache for playlist read endpoints and requires token only for user me', function (): void {
@@ -416,21 +558,21 @@ it('throws DeezerApiException on HTTP 200 API error payloads without caching or 
     try {
         $client->getTrack(999999999);
         $this->fail('Expected DeezerApiException for not found.');
-    } catch (DeezerApiException $exception) {
-        expect($exception->isNotFound())->toBeTrue()
-            ->and($exception->apiErrorCode)->toBe(800)
-            ->and($exception->apiErrorType)->toBe('DataException')
+    } catch (DeezerApiException $deezerApiException) {
+        expect($deezerApiException->isNotFound())->toBeTrue()
+            ->and($deezerApiException->apiErrorCode)->toBe(800)
+            ->and($deezerApiException->apiErrorType)->toBe('DataException')
             ->and(Cache::has($cacheKey))->toBeFalse();
     }
 
     try {
         $client->getUserPlaylists('me', accessToken: 'sensitive-token-value');
         $this->fail('Expected DeezerApiException for oauth error.');
-    } catch (DeezerApiException $exception) {
-        expect($exception->isAuthError())->toBeTrue()
-            ->and($exception->apiErrorCode)->toBe(300)
-            ->and($exception->apiErrorType)->toBe('OAuthException')
-            ->and($exception->params)->not->toHaveKey('access_token');
+    } catch (DeezerApiException $deezerApiException) {
+        expect($deezerApiException->isAuthError())->toBeTrue()
+            ->and($deezerApiException->apiErrorCode)->toBe(300)
+            ->and($deezerApiException->apiErrorType)->toBe('OAuthException')
+            ->and($deezerApiException->params)->not->toHaveKey('access_token');
     }
 });
 
@@ -469,17 +611,17 @@ it('builds OAuth authorization URL and exchanges authorization code without expo
     try {
         $client->exchangeAuthorizationCode('bad-code-secret');
         $this->fail('Expected DeezerApiException for wrong code.');
-    } catch (DeezerApiException $exception) {
-        expect($exception->params)->toBe([])
-            ->and($exception->getMessage())->toContain('wrong code');
+    } catch (DeezerApiException $deezerApiException) {
+        expect($deezerApiException->params)->toBe([])
+            ->and($deezerApiException->getMessage())->toContain('wrong code');
     }
 
     try {
         $client->exchangeAuthorizationCode('another-bad-code');
         $this->fail('Expected DeezerApiException for JSON OAuth error.');
-    } catch (DeezerApiException $exception) {
-        expect($exception->params)->toBe([])
-            ->and($exception->isAuthError())->toBeTrue();
+    } catch (DeezerApiException $deezerApiException) {
+        expect($deezerApiException->params)->toBe([])
+            ->and($deezerApiException->isAuthError())->toBeTrue();
     }
 
     foreach ($client->getCallLog() as $entry) {
